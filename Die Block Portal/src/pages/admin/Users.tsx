@@ -1,0 +1,88 @@
+import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { get, patch, post, type Role, type User } from '../../api'
+
+const ROLES: Role[] = ['prepress', 'coordinator', 'admin']
+
+export default function Users() {
+  const qc = useQueryClient()
+  const users = useQuery({ queryKey: ['users'], queryFn: () => get<User[]>('/api/users') })
+  const [form, setForm] = useState({ name: '', email: '', password: '', roles: ['prepress'] as Role[] })
+  const [error, setError] = useState('')
+
+  const refresh = () => qc.invalidateQueries({ queryKey: ['users'] })
+  const run = async (fn: () => Promise<unknown>) => {
+    setError('')
+    try {
+      await fn()
+      refresh()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  const toggle = (list: Role[], r: Role) => (list.includes(r) ? list.filter((x) => x !== r) : [...list, r])
+
+  return (
+    <div className="space-y-4">
+      <h1 className="text-lg font-semibold">Users</h1>
+      {error && <p className="text-red-600">{error}</p>}
+      <div className="card">
+        <table className="tbl">
+          <thead><tr><th>Name</th><th>Email</th><th>Roles</th><th>Active</th><th></th></tr></thead>
+          <tbody>
+            {users.data?.map((u) => (
+              <tr key={u.id} className={u.active ? '' : 'text-slate-400'}>
+                <td>{u.name}</td>
+                <td>{u.email}</td>
+                <td className="space-x-3">
+                  {ROLES.map((r) => (
+                    <label key={r} className="inline-flex items-center gap-1">
+                      <input type="checkbox" checked={u.roles.includes(r)}
+                        onChange={() => run(() => patch(`/api/users/${u.id}`, { roles: toggle(u.roles, r) }))} />
+                      {r}
+                    </label>
+                  ))}
+                </td>
+                <td>
+                  <input type="checkbox" checked={u.active}
+                    onChange={() => run(() => patch(`/api/users/${u.id}`, { active: !u.active }))} />
+                </td>
+                <td>
+                  <button className="text-brand-600 hover:underline" onClick={() => {
+                    const pw = prompt(`New password for ${u.name} (at least 8 characters)`)
+                    if (pw) run(() => patch(`/api/users/${u.id}`, { password: pw }))
+                  }}>Reset password</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <form className="card flex flex-wrap items-end gap-3" onSubmit={(e) => {
+        e.preventDefault()
+        run(async () => {
+          await post('/api/users', form)
+          setForm({ name: '', email: '', password: '', roles: ['prepress'] })
+        })
+      }}>
+        <div><label className="label">Name</label>
+          <input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></div>
+        <div><label className="label">Email</label>
+          <input className="input" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></div>
+        <div><label className="label">Password</label>
+          <input className="input" type="password" minLength={8} value={form.password} autoComplete="new-password"
+            onChange={(e) => setForm({ ...form, password: e.target.value })} required /></div>
+        <div className="space-x-3 pb-2">
+          {ROLES.map((r) => (
+            <label key={r} className="inline-flex items-center gap-1">
+              <input type="checkbox" checked={form.roles.includes(r)}
+                onChange={() => setForm({ ...form, roles: toggle(form.roles, r) })} />{r}
+            </label>
+          ))}
+        </div>
+        <button className="btn-primary">Add user</button>
+      </form>
+    </div>
+  )
+}

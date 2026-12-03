@@ -1,0 +1,491 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { get, inr, post, put, TOOL_LABEL, type SettingsDoc, type Vendor, href } from '../api'
+import { toolNumber } from './Register'
+
+type Measurement = Record<string, any> & { method: string; warnings: string[] }
+type Upload = { file_id: string; preview_id: string | null; measurement: Measurement | null; name: string }
+type Extra = { file_id: string; name: string }
+type Estimate = {
+  available: boolean; total: number | null; warnings: string[]
+  lines: { label: string; qty: number; unit: string; rate: number; amount: number }[]
+}
+type Hit = { id: string; tool_no: number | null; repeat_no: number; dup_no: number; order_code: string; description: string; order_date: string | null }
+
+const localToday = () => new Date().toLocaleDateString('en-CA')
+const num = (v: unknown) => (v === '' || v == null ? null : Number(v))
+
+const EMPTY = {
+  plant: 'kolkata', order_date: localToday(), vendor_id: '', plan_date: '', remarks: '',
+  mis: '', job_code: '', client: '', product: '', ups: '', ups_mixed: false,
+  l: '', b: '', h: '',
+  board: '', machine: '', wood_size: '', pertinax: 'NO', nick: 'NO', emboss: 'NO', attached: 'PDF',
+  width_cm: '', height_cm: '', pieces: '1', thickness: '7 MM', metal: 'BRASS',
+  total_in: '', perforation_in: '',
+}
+type Form = typeof EMPTY
+
+/** The description used on the PO and in the register, in the sheet's naming style. */
+export function composeDescription(toolType: string, no: string, f: Form): string {
+  const mis = f.mis.split(/[\s,&/]+/).filter(Boolean).join(' & ')
+  const parts: string[] = []
+  if (toolType === 'die') {
+    parts.push(`DIE_${no || '?'}`)
+    if (mis) parts.push(`MIS_${mis}`)
+    if (f.client) parts.push(f.client)
+    if (f.product) parts.push(f.product)
+    const dims = [f.l, f.b, f.h].filter(Boolean).join('X')
+    if (dims) parts.push(dims)
+    if (f.ups) parts.push(`${f.ups} ${Number(f.ups) === 1 ? 'UP' : 'UPS'}${f.ups_mixed ? ' MIXED' : ''}`)
+  } else {
+    for (const p of [f.job_code, mis, f.client, f.product]) if (p) parts.push(p)
+    parts.push(toolType === 'emboss_block' ? 'EMBOSS BLOCK' : `FOIL BLOCK${f.thickness ? ' ' + f.thickness : ''}`)
+  }
+  return parts.join('_').toUpperCase()
+}
+
+function fromOrder(o: any): Form {
+  const s = o.spec ?? {}
+  const used = o.measurement?.used ?? {}
+  const str = (v: unknown) => (v == null ? '' : String(v))
+  return {
+    ...EMPTY,
+    plant: o.plant ?? 'kolkata', vendor_id: o.vendor_id ?? '', remarks: o.remarks ?? '',
+    plan_date: o.plan_date ?? '', order_date: o.order_date ?? localToday(),
+    mis: (o.mis_numbers ?? []).join(', '), job_code: o.job_code ?? '', client: o.client ?? '', product: o.product ?? '',
+    ups: str(o.ups), ups_mixed: !!o.ups_mixed,
+    l: str(o.dimension_mm?.l), b: str(o.dimension_mm?.b), h: str(o.dimension_mm?.h),
+    board: s.board ?? '', machine: s.machine ?? '', wood_size: s.wood_size ?? '',
+    pertinax: s.pertinax ?? 'NO', nick: s.nick ?? 'NO', emboss: s.emboss ?? 'NO', attached: s.attached ?? 'PDF',
+    width_cm: str(s.width_cm), height_cm: str(s.height_cm), pieces: str(s.pieces ?? 1),
+    thickness: s.thickness ?? '7 MM', metal: s.metal ?? 'BRASS',
+    total_in: str(used.total_in), perforation_in: str(used.perforation_in),
+  }
+}
+
+function uploadFromOrder(o: any): Upload | null {
+  const id = o.files?.main_pdf
+  if (!id) return null
+  return { file_id: id, preview_id: o.measurement?.preview_id ?? null, measurement: o.measurement?.measured ?? null,
+    name: o.file_info?.[id]?.name ?? 'PDF' }
+}
+
+export default function OrderForm() {
+  const { id } = useParams()
+  const [params] = useSearchParams()
+  const nav = useNavigate()
+  const qc = useQueryClient()
+  const editing = !!id
+
+  const [toolType, setToolType] = useState(params.get('tool_type') ?? 'die')
+  const [mode, setMode] = useState<'new' | 'repeat'>(params.get('repeat_of') ? 'repeat' : 'new')
+  const [repeatOf, setRepeatOf] = useState<number | null>(null)
+  const [repeatNo, setRepeatNo] = useState(0)
+  const [toolNo, setToolNo] = useState('')
+  const [numberEdited, setNumberEdited] = useState(false)
+  const [f, setF] = useState<Form>(EMPTY)
+  const [desc, setDesc] = useState('')
+  const [descEdited, setDescEdited] = useState(false)
+  const [main, setMain] = useState<Upload | null>(null)
+  const [extras, setExtras] = useState<Extra[]>([])
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const [est, setEst] = useState<Estimate | null>(null)
+  const [orig, setOrig] = useState<any>(null)
+
+  const vendors = useQuery({ queryKey: ['vendors'], queryFn: () => get<Vendor[]>('/api/vendors') })
+  const settings = useQuery({ queryKey: ['settings'], queryFn: () => get<SettingsDoc>('/api/settings') })
+  const lists = settings.data?.lists ?? {}
+  const choices = (vendors.data ?? []).filter((v) => v.active && v.tool_types.includes(toolType))
+  const set = (patch: Partial<Form>) => setF((x) => ({ ...x, ...patch }))
+
+  // load the order being edited
+  useEffect(() => {
+    if (!id) return
+    get<any>(`/api/orders/${id}`).then((o) => {
+      setOrig(o)
+      setToolType(o.tool_type)
+      setToolNo(String(o.tool_no ?? ''))
+      setRepeatNo(o.repeat_no ?? 0)
+      setF(fromOrder(o))
+      setDesc(o.description)
+      setDescEdited(true)
+      setMain(uploadFromOrder(o))
+      setExtras((o.files?.extra ?? []).map((x: string) => ({ file_id: x, name: o.file_info?.[x]?.name ?? 'file' })))
+    }).catch((e) => setError(e.message))
+  }, [id])
+
+  // repeat started from the dimension search: ?repeat_of=<order id>
+  useEffect(() => {
+    const rid = params.get('repeat_of')
+    if (!rid || editing) return
+    get<any>(`/api/orders/${rid}`).then((o) => { if (o.tool_no != null) pickRepeat(o.tool_no) }).catch((e) => setError(e.message))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // a new order: the proposed number and sensible defaults
+  useEffect(() => {
+    if (editing || mode === 'repeat') return
+    get<{ tool_no: number }>(`/api/orders/next-number?tool_type=${toolType}`).then((r) => {
+      setToolNo(String(r.tool_no))
+      setNumberEdited(false)
+    })
+  }, [toolType, mode, editing])
+
+  useEffect(() => {
+    if (editing || f.vendor_id || !choices.length) return
+    const withCard = choices.find((v) => v.rate_cards.includes(toolType))
+    set({ vendor_id: withCard?.id ?? choices[0].id })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [choices.length, toolType])
+
+  useEffect(() => {
+    if (!lists.machine || f.machine || editing) return
+    set({ machine: lists.machine[0], wood_size: lists.wood_size?.[0] ?? '', board: lists.board?.[0] ?? '' })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings.data])
+
+  const composed = useMemo(() => composeDescription(toolType, toolNo, f), [toolType, toolNo, f])
+  useEffect(() => {
+    if (!descEdited) setDesc(composed)
+  }, [composed, descEdited])
+
+  function switchType(t: string) {
+    setToolType(t)
+    setMode('new')
+    setRepeatOf(null)
+    setMain(null)
+    setEst(null)
+    set({ vendor_id: '', width_cm: '', height_cm: '', pieces: '1', total_in: '', perforation_in: '' })
+  }
+
+  async function pickRepeat(dieNo: number) {
+    setError('')
+    try {
+      const src = await get<any>(`/api/orders/repeat-source?tool_no=${dieNo}`)
+      setMode('repeat')
+      setToolType('die')
+      setRepeatOf(dieNo)
+      setRepeatNo(src.next_repeat_no)
+      setToolNo(String(dieNo))
+      setF({ ...fromOrder(src), order_date: localToday(), plan_date: '', remarks: '' })
+      setDesc(src.description)
+      setDescEdited(true)
+      setMain(uploadFromOrder(src))
+      setExtras([])
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+
+  async function uploadMain(file: File) {
+    setBusy('Measuring the PDF…')
+    setError('')
+    try {
+      const fd = new FormData()
+      fd.append('tool_type', toolType)
+      fd.append('file', file)
+      const r = await post<{ file_id: string; preview_id: string; measurement: Measurement }>('/api/measure', fd)
+      setMain({ ...r, name: file.name })
+      const m = r.measurement
+      const s = (v: unknown) => (v == null ? '' : String(v))
+      if (toolType === 'die') set({ total_in: s(m.total_in), perforation_in: s(m.perforation_in) })
+      else set({ width_cm: s(m.width_cm), height_cm: s(m.height_cm), ...(toolType === 'foil_block' && m.pieces ? { pieces: s(m.pieces) } : {}) })
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function uploadExtra(file: File) {
+    setBusy('Uploading…')
+    try {
+      const fd = new FormData()
+      fd.append('file', file)
+      const r = await post<{ file_id: string; name: string }>('/api/files', fd)
+      setExtras((x) => [...x, r])
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  // live tentative value
+  const figures = toolType === 'die'
+    ? { total_in: num(f.total_in), perforation_in: num(f.perforation_in) ?? 0, wood_size: f.wood_size }
+    : { width_cm: num(f.width_cm), height_cm: num(f.height_cm), pieces: num(f.pieces) ?? 1 }
+  const figKey = JSON.stringify([f.vendor_id, toolType, f.order_date, figures])
+  useEffect(() => {
+    const ready = f.vendor_id && (toolType === 'die' ? figures.total_in != null : figures.width_cm != null && figures.height_cm != null)
+    if (!ready) return setEst(null)
+    const t = setTimeout(() => {
+      post<Estimate>('/api/measure/estimate', { vendor_id: f.vendor_id, tool_type: toolType, on: f.order_date, figures })
+        .then(setEst).catch(() => setEst(null))
+    }, 250)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [figKey])
+
+  async function save() {
+    setError('')
+    const isDie = toolType === 'die'
+    const body = {
+      tool_type: toolType, repeat_of: mode === 'repeat' && !editing ? repeatOf : null,
+      tool_no: num(toolNo), number_edited: numberEdited,
+      plant: f.plant, order_date: f.order_date, vendor_id: f.vendor_id, plan_date: f.plan_date || null,
+      remarks: f.remarks, mis_numbers: f.mis ? [f.mis] : [], job_code: f.job_code, client: f.client, product: f.product,
+      ups: num(f.ups), ups_mixed: f.ups_mixed,
+      dimension_mm: isDie && f.l && f.b ? { l: num(f.l), b: num(f.b), h: num(f.h) } : null,
+      spec: isDie
+        ? { board: f.board, machine: f.machine, wood_size: f.wood_size, pertinax: f.pertinax, nick: f.nick, emboss: f.emboss, attached: f.attached }
+        : { attached: f.attached, width_cm: f.width_cm, height_cm: f.height_cm,
+            ...(toolType === 'foil_block' ? { pieces: f.pieces, thickness: f.thickness, metal: f.metal } : {}) },
+      description: desc, main_pdf: main?.file_id ?? null, extra_files: extras.map((x) => x.file_id),
+      figures: isDie ? { total_in: f.total_in, perforation_in: f.perforation_in || 0 } : {},
+    }
+    setBusy('Saving…')
+    try {
+      const o = editing ? await put<any>(`/api/orders/${id}`, body) : await post<any>('/api/orders', body)
+      qc.invalidateQueries({ queryKey: ['orders'] })
+      qc.invalidateQueries({ queryKey: ['order', o.id] })
+      nav(`/orders/${o.id}`)
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const m = main?.measurement
+  const isDie = toolType === 'die'
+  const missing = [
+    !f.vendor_id && 'vendor', !f.order_date && 'order date', !main && !orig?.legacy && 'main PDF',
+    desc.trim().length < 3 && 'description',
+    isDie && !f.total_in && main && 'rule length',
+    !isDie && (!f.width_cm || !f.height_cm) && main && 'size',
+  ].filter(Boolean) as string[]
+
+  const sel = (key: keyof Form, list: string[] | undefined, label: string) => (
+    <div>
+      <label className="label">{label}</label>
+      <select className="input" value={f[key] as string} onChange={(e) => set({ [key]: e.target.value } as Partial<Form>)}>
+        <option value="">—</option>
+        {[...new Set([...(list ?? []), ...(f[key] ? [f[key] as string] : [])])].map((x) => <option key={x}>{x}</option>)}
+      </select>
+    </div>
+  )
+  const txt = (key: keyof Form, label: string, props: Record<string, unknown> = {}) => (
+    <div>
+      <label className="label">{label}</label>
+      <input className="input" value={f[key] as string} onChange={(e) => set({ [key]: e.target.value } as Partial<Form>)} {...props} />
+    </div>
+  )
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-baseline gap-3">
+        <Link to={editing ? `/orders/${id}` : '/'} className="text-brand-600 hover:underline">← Back</Link>
+        <h1 className="text-lg font-semibold">
+          {editing ? `Edit ${orig ? TOOL_LABEL[orig.tool_type] + ' ' + toolNumber(orig) : ''}` : 'New order'}
+        </h1>
+      </div>
+
+      {!editing && (
+        <div className="card flex flex-wrap items-center gap-4">
+          <div className="flex gap-1">
+            {Object.entries(TOOL_LABEL).map(([k, v]) => (
+              <button key={k} className={toolType === k ? 'btn-primary' : 'btn-ghost'} onClick={() => switchType(k)}>{v}</button>
+            ))}
+          </div>
+          {isDie && (
+            <div className="flex gap-1 border-l pl-4">
+              <button className={mode === 'new' ? 'btn-primary' : 'btn-ghost'} onClick={() => { setMode('new'); setRepeatOf(null); setDescEdited(false); setF({ ...EMPTY, vendor_id: f.vendor_id, machine: f.machine, wood_size: f.wood_size, board: f.board }); setMain(null) }}>New die</button>
+              <button className={mode === 'repeat' ? 'btn-primary' : 'btn-ghost'} onClick={() => setMode('repeat')}>Repeat</button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {mode === 'repeat' && !editing && repeatOf == null && <RepeatPicker onPick={pickRepeat} />}
+
+      {(mode === 'new' || repeatOf != null || editing) && (
+        <div className="grid gap-4 xl:grid-cols-[1fr_420px]">
+          <div className="space-y-4">
+            <div className="card grid grid-cols-2 gap-3 md:grid-cols-4">
+              <div>
+                <label className="label">{isDie ? 'Die number' : 'Order number'}</label>
+                {mode === 'repeat' || repeatNo > 0 ? (
+                  <div className="py-1.5 font-semibold">{toolNo} (RPT {repeatNo})
+                    {!editing && <button className="ml-2 text-xs text-brand-600 hover:underline" onClick={() => setRepeatOf(null)}>change</button>}
+                  </div>
+                ) : (
+                  <input className="input font-semibold" value={toolNo} inputMode="numeric"
+                    onChange={(e) => { setToolNo(e.target.value.replace(/\D/g, '')); setNumberEdited(true) }} />
+                )}
+                {numberEdited && !editing && <p className="text-xs text-amber-700">Typed by hand; must not be in use</p>}
+              </div>
+              {sel('plant', lists.plant, 'Plant')}
+              {txt('order_date', 'Order date', { type: 'date' })}
+              {txt('plan_date', 'Plan date', { type: 'date' })}
+              <div className="col-span-2">
+                <label className="label">Vendor</label>
+                <select className="input" value={f.vendor_id} onChange={(e) => set({ vendor_id: e.target.value })}>
+                  <option value="">—</option>
+                  {choices.map((v) => <option key={v.id} value={v.id}>{v.name}{v.rate_cards.includes(toolType) ? '' : ' (no rate card)'}</option>)}
+                </select>
+              </div>
+              {txt('mis', 'MIS numbers', { placeholder: '12345, 12346' })}
+              {txt('job_code', 'Job code', { placeholder: '1234-1' })}
+              {txt('client', 'Client')}
+              <div className="col-span-2">{txt('product', 'Product name')}</div>
+              <div className="flex items-end gap-2">
+                <div className="w-20">{txt('ups', 'Ups', { inputMode: 'numeric' })}</div>
+                <label className="mb-2 flex items-center gap-1 text-sm">
+                  <input type="checkbox" checked={f.ups_mixed} onChange={(e) => set({ ups_mixed: e.target.checked })} /> Mixed
+                </label>
+              </div>
+              {sel('attached', lists.attached, 'Attached file')}
+            </div>
+
+            {isDie ? (
+              <div className="card grid grid-cols-2 gap-3 md:grid-cols-4">
+                <div className="col-span-2">
+                  <label className="label">Job dimension L × B × H (mm)</label>
+                  <div className="flex gap-1">
+                    {(['l', 'b', 'h'] as const).map((k) => (
+                      <input key={k} className="input" placeholder={k.toUpperCase()} value={f[k]} inputMode="decimal"
+                        onChange={(e) => set({ [k]: e.target.value })} />
+                    ))}
+                  </div>
+                </div>
+                {sel('board', lists.board, 'Board GSM and type')}
+                {sel('machine', lists.machine, 'Machine')}
+                {sel('wood_size', lists.wood_size, 'Wood size')}
+                {sel('pertinax', lists.pertinax, 'Pertinax')}
+                {sel('nick', lists.nick, 'Nick')}
+                {sel('emboss', lists.emboss, 'Emboss')}
+              </div>
+            ) : (
+              <div className="card grid grid-cols-2 gap-3 md:grid-cols-4">
+                {txt('width_cm', toolType === 'foil_block' ? 'Block width (cm)' : 'Artwork width (cm)', { inputMode: 'decimal' })}
+                {txt('height_cm', toolType === 'foil_block' ? 'Block height (cm)' : 'Artwork height (cm)', { inputMode: 'decimal' })}
+                {toolType === 'foil_block' && <>
+                  {txt('pieces', 'Pieces', { inputMode: 'numeric' })}
+                  {sel('thickness', lists.block_thickness, 'Thickness')}
+                  {sel('metal', lists.metal, 'Metal')}
+                </>}
+                <p className="col-span-full text-xs text-slate-500">
+                  Size before the vendor's border; filled from the PDF, correct it if needed.
+                </p>
+              </div>
+            )}
+
+            <div className="card space-y-2">
+              <label className="label">Description (on the PO and in the register)</label>
+              <textarea className="input font-mono text-xs" rows={2} value={desc}
+                onChange={(e) => { setDesc(e.target.value); setDescEdited(true) }} />
+              {descEdited && desc !== composed && (
+                <button className="text-xs text-brand-600 hover:underline" onClick={() => setDescEdited(false)}>
+                  Rebuild from the fields: <span className="font-mono">{composed}</span>
+                </button>
+              )}
+              {txt('remarks', 'Remarks')}
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <div className="card space-y-2">
+              <h2 className="font-semibold">{isDie ? 'Keyline PDF' : 'Artwork PDF'}</h2>
+              <input type="file" accept="application/pdf" disabled={!!busy}
+                onChange={(e) => e.target.files?.[0] && uploadMain(e.target.files[0])} />
+              {main && <p className="text-xs text-slate-600">{main.name}{m ? ` · measured by ${m.method}` : ''}</p>}
+              {main?.preview_id && <img src={href(`/api/files/${main.preview_id}`)} alt="PDF preview" className="max-h-72 w-full rounded border object-contain" />}
+              {m?.warnings?.map((w: string) => <p key={w} className="rounded bg-amber-50 p-2 text-xs text-amber-800">{w}</p>)}
+              {m?.method === 'manual' && <p className="rounded bg-amber-50 p-2 text-xs text-amber-800">The PDF could not be measured. Type the figures below.</p>}
+              {main && isDie && (
+                <div className="grid grid-cols-2 gap-2">
+                  {txt('total_in', 'Total rule (in)', { inputMode: 'decimal' })}
+                  {txt('perforation_in', 'Of which perforation (in)', { inputMode: 'decimal' })}
+                  {m && (String(m.total_in) !== f.total_in || String(m.perforation_in) !== f.perforation_in) && (
+                    <p className="col-span-2 text-xs text-amber-700">Corrected; the PDF measured {m.total_in} in, {m.perforation_in} in perforation. Both are kept.</p>
+                  )}
+                </div>
+              )}
+              <div className="border-t pt-2">
+                <label className="label">Extra files (optional, e.g. MFG)</label>
+                <input type="file" disabled={!!busy} onChange={(e) => { if (e.target.files?.[0]) uploadExtra(e.target.files[0]); e.target.value = '' }} />
+                {extras.map((x) => (
+                  <div key={x.file_id} className="flex items-center gap-2 text-xs">
+                    {x.name}
+                    <button className="text-red-600 hover:underline" onClick={() => setExtras(extras.filter((y) => y.file_id !== x.file_id))}>remove</button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="card space-y-1">
+              <h2 className="font-semibold">Tentative value</h2>
+              {!est && <p className="text-sm text-slate-500">Shown once the PDF is measured and a vendor is chosen.</p>}
+              {est && (est.available ? (
+                <table className="tbl"><tbody>
+                  {est.lines.map((l) => (
+                    <tr key={l.label}>
+                      <td>{l.label}<div className="text-xs text-slate-500">{l.qty} {l.unit} × {inr(l.rate)}</div></td>
+                      <td className="text-right">{inr(l.amount)}</td>
+                    </tr>
+                  ))}
+                  <tr className="font-semibold"><td>Total before GST</td><td className="text-right">{inr(est.total)}</td></tr>
+                </tbody></table>
+              ) : <p className="text-sm text-red-600">No tentative value</p>)}
+              {est?.warnings.map((w) => <p key={w} className="rounded bg-amber-50 p-2 text-xs text-amber-800">{w}</p>)}
+            </div>
+
+            <div className="card space-y-2">
+              {missing.length > 0 && <p className="text-sm text-slate-500">Still needed: {missing.join(', ')}</p>}
+              {error && <p className="rounded bg-red-50 p-2 text-sm text-red-700">{error}</p>}
+              <button className="btn-primary w-full" disabled={!!busy || missing.length > 0} onClick={save}>
+                {busy || (editing ? 'Save changes' : 'Save order')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {error && mode === 'repeat' && repeatOf == null && <p className="text-red-600">{error}</p>}
+    </div>
+  )
+}
+
+/** Repeat: find the die by number, MIS, job code or any word, then pick it. */
+function RepeatPicker({ onPick }: { onPick: (dieNo: number) => void }) {
+  const [q, setQ] = useState('')
+  const [hits, setHits] = useState<Hit[]>([])
+  useEffect(() => {
+    if (!q.trim()) return setHits([])
+    const t = setTimeout(() => {
+      get<{ rows: Hit[] }>(`/api/orders?tool_type=die&page_size=15&q=${encodeURIComponent(q.trim())}`)
+        .then((r) => setHits(r.rows)).catch(() => setHits([]))
+    }, 250)
+    return () => clearTimeout(t)
+  }, [q])
+  return (
+    <div className="card space-y-2">
+      <label className="label">Which die is being repeated? Type the die number, MIS number or a word of the name</label>
+      <input className="input max-w-lg" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="1234" />
+      {hits.length > 0 && (
+        <table className="tbl"><tbody>
+          {hits.filter((h, i) => h.tool_no != null && hits.findIndex((x) => x.tool_no === h.tool_no) === i).map((h) => (
+            <tr key={h.id}>
+              <td className="whitespace-nowrap font-semibold">{toolNumber(h)}</td>
+              <td className="text-xs">{h.description}</td>
+              <td><button className="btn-ghost" onClick={() => onPick(h.tool_no!)}>Repeat {h.tool_no}</button></td>
+            </tr>
+          ))}
+        </tbody></table>
+      )}
+      <p className="text-xs text-slate-500">The dimension search on the Register page also has a Repeat button.</p>
+    </div>
+  )
+}
