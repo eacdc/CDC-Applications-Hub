@@ -691,8 +691,27 @@
 
   /* The labels just made, in either size. */
   function printLastRun(small, startInput) {
-    if (small) printSheets(state.lastLabels, stickerStart(startInput), state.lastDryRun ? 'TEST' : null);
-    else printLabels(state.lastLabels, state.lastDryRun ? 'TEST - NOT SAVED' : null);
+    var labels = lastRunLabels();
+    if (small) printSheets(labels, stickerStart(startInput), state.lastDryRun ? 'TEST' : null);
+    else printLabels(labels, state.lastDryRun ? 'TEST - NOT SAVED' : null);
+  }
+
+  /*
+   * The labels just made, with the client and product name as they are typed now,
+   * so a name changed after creating still prints. Mixed boxes keep what was typed
+   * at create time: the box is emptied once its labels are saved.
+   */
+  function lastRunLabels() {
+    var job = state.job;
+    var labels = state.lastLabels || [];
+    if (state.lastSource !== 'single' || !job || !labels.length ||
+      labels[0].jobBookingNo !== job.jobBookingNo) return labels;
+    return labels.map(function (l) {
+      return Object.assign({}, l, {
+        clientName: typedOr($('label-client').value, job.clientName),
+        jobName: labelName($('label-job-name').value, job)
+      });
+    });
   }
 
   /* Print what the clicked create button asked for, if it asked to print. */
@@ -737,6 +756,7 @@
       data.batchNote = batchNote([{ jobBookingNo: job.jobBookingNo, typed: typed, saved: data.savedBatchNo }],
         data.batchSaveDeployed, data.dryRun);
       state.lastDryRun = !!data.dryRun;
+      state.lastSource = 'single';
       state.lastLabels = data.barcodes.map(function (n) {
         return {
           clientName: client, jobBookingNo: job.jobBookingNo, productCode: job.productCode,
@@ -930,6 +950,7 @@
       }), data.batchSaveDeployed, data.dryRun);
       var packed = fmtDate(data.packedAt);
       state.lastDryRun = !!data.dryRun;
+      state.lastSource = 'mixed';
       state.lastLabels = data.barcodes.map(function (n) { return mixedLabel(lines, n, packed); });
       renderLastRun(data, $('mixed-last-run'));
       printAfterCreate(btn, form);
