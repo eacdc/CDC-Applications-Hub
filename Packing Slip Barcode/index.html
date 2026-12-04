@@ -77,6 +77,10 @@
 
         <div class="form-row label-row">
           <label class="field grow">
+            <span>Client name on label</span>
+            <input id="label-client" type="text" maxlength="200" autocomplete="off" />
+          </label>
+          <label class="field grow">
             <span>Product name on label</span>
             <input id="label-job-name" type="text" maxlength="500" autocomplete="off" />
           </label>
@@ -87,7 +91,7 @@
             <small id="batch-hint" class="field-hint"></small>
           </label>
         </div>
-        <p class="hint label-only-hint">The product name is printed on the label only. A Batch No from the ERP list is
+        <p class="hint label-only-hint">The client and product names are printed on the label only. A Batch No from the ERP list is
           saved with the labels, so the GPN and delivery-note scans show it.</p>
 
         <form id="generate-form" class="form-row">
@@ -128,6 +132,12 @@
           <button type="button" id="mixed-clear" class="btn-link">Empty the box</button>
         </div>
         <form id="mixed-form">
+          <div id="mixed-client-row" class="form-row" hidden>
+            <label class="field grow">
+              <span>Client name on label</span>
+              <input id="mixed-client-name" type="text" maxlength="200" autocomplete="off" />
+            </label>
+          </div>
           <div class="table-wrap">
             <table>
               <thead>
@@ -163,7 +173,7 @@
           <div id="mixed-create" class="create-choices"></div>
         </form>
         <p class="hint">Each label is one box with all the PWOs above. More labels = more identical boxes.
-          The product name is printed on the label only. A Batch No from the PWO's ERP list is saved with the labels.</p>
+          The client and product names are printed on the label only. A Batch No from the PWO's ERP list is saved with the labels.</p>
         <div id="mixed-last-run" class="last-run" hidden></div>
       </div>
     </section>

@@ -602,9 +602,11 @@
       // A new PWO starts from its ERP name and a blank batch, like the exe; the same
       // PWO reloaded after printing keeps what was typed.
       if (!sameJob) {
+        $('label-client').value = data.job.clientName || '';
         $('label-job-name').value = data.job.jobName || '';
         $('batch-no').value = '';
       }
+      $('label-client').placeholder = data.job.clientName || '';
       $('label-job-name').placeholder = data.job.jobName || '';
       fillBatchList($('batch-list'), data.batches);
       $('batch-hint').textContent = batchHint(data.batches);
@@ -638,8 +640,13 @@
 
   /* What prints as Product Name: the edited name, or the ERP name if it was cleared. */
   function labelName(typed, job) {
-    var name = String(typed == null ? '' : typed).trim();
-    return name || job.jobName;
+    return typedOr(typed, job.jobName);
+  }
+
+  /* Typed text, or the ERP value when the box was left blank. */
+  function typedOr(typed, fallback) {
+    var text = String(typed == null ? '' : typed).trim();
+    return text || fallback;
   }
 
   function clearJob() {
@@ -723,6 +730,7 @@
     }).then(function (data) {
       var job = data.job;
       var name = labelName($('label-job-name').value, job);
+      var client = typedOr($('label-client').value, job.clientName);
       var typed = $('batch-no').value.trim();
       // A saved batch prints as the ERP has it, so a reprint shows the same text.
       var batchNo = data.savedBatchNo || typed;
@@ -731,7 +739,7 @@
       state.lastDryRun = !!data.dryRun;
       state.lastLabels = data.barcodes.map(function (n) {
         return {
-          clientName: job.clientName, jobBookingNo: job.jobBookingNo, productCode: job.productCode,
+          clientName: client, jobBookingNo: job.jobBookingNo, productCode: job.productCode,
           jobName: name, qtyPerBox: qty, batchNo: batchNo, packedDate: fmtDate(data.packedAt), barcodeNo: n
         };
       });
@@ -831,6 +839,14 @@
 
   function renderMixed() {
     var rows = state.mixed;
+    // The box is for one client: its name starts from the ERP and can be changed for the label.
+    $('mixed-client-row').hidden = !rows.length;
+    if (!rows.length) $('mixed-client-name').value = '';
+    else {
+      $('mixed-client-name').placeholder = rows[0].job.clientName || '';
+      if (!state.mixedClientSet) $('mixed-client-name').value = rows[0].job.clientName || '';
+    }
+    state.mixedClientSet = rows.length > 0;
     $('mixed-client').textContent = rows.length
       ? rows[0].job.clientName + ' · ' + rows.length + ' PWO' + (rows.length === 1 ? '' : 's') + ' in this box'
       : 'Search above and pick each PWO that goes in this box.';
@@ -899,10 +915,11 @@
       // The server returns the PWOs sorted by job; match each back to its row for the typed name and batch.
       var byJob = {};
       rows.forEach(function (m) { byJob[m.job.jobBookingId] = m; });
+      var client = $('mixed-client-name').value;
       var lines = data.lines.map(function (j) {
         var m = byJob[j.jobBookingId] || {};
         return {
-          clientName: j.clientName, jobBookingNo: j.jobBookingNo, productCode: j.productCode,
+          clientName: typedOr(client, j.clientName), jobBookingNo: j.jobBookingNo, productCode: j.productCode,
           jobName: labelName(m.labelName, j), qtyPerBox: j.qtyPerBox,
           batchNo: j.savedBatchNo || String(m.batchNo || '').trim()
         };
@@ -965,7 +982,10 @@
           return '<tr><td>' + esc(k) + '</td><td class="num">' + jobs[k] + '</td></tr>';
         }).join('') + '</tbody></table>' +
         (single
-          ? '<div class="form-row"><label class="field grow"><span>Product name on label</span>' +
+          ? '<div class="form-row"><label class="field grow"><span>Client name on label</span>' +
+            '<input id="reprint-client" type="text" maxlength="200" autocomplete="off" value="' + esc(rows[0].clientName) +
+            '" placeholder="' + esc(rows[0].clientName) + '" /></label>' +
+            '<label class="field grow"><span>Product name on label</span>' +
             '<input id="reprint-job-name" type="text" maxlength="500" autocomplete="off" value="' + esc(rows[0].jobName) +
             '" placeholder="' + esc(rows[0].jobName) + '" /></label>' +
             '<label class="field"><span>Batch No</span><input id="reprint-batch" type="text" maxlength="100" autocomplete="off" value="' +
@@ -1008,11 +1028,12 @@
     fitMixedLabels(box);
   }
 
-  /* Saved labels with the product name and batch typed for this print, if any. */
-  function withLabelEdits(labels, nameInput, batchInput) {
+  /* Saved labels with the client, product name and batch typed for this print, if any. */
+  function withLabelEdits(labels, nameInput, batchInput, clientInput) {
     if (!nameInput) return labels;
     return labels.map(function (l) {
       var copy = Object.assign({}, l);
+      if (clientInput) copy.clientName = typedOr(clientInput.value, l.clientName);
       copy.jobName = labelName(nameInput.value, l);
       copy.batchNo = batchInput.value.trim();
       return copy;
@@ -1020,7 +1041,7 @@
   }
 
   function reprintPrintable() {
-    return withLabelEdits(state.reprintLabels || [], $('reprint-job-name'), $('reprint-batch'));
+    return withLabelEdits(state.reprintLabels || [], $('reprint-job-name'), $('reprint-batch'), $('reprint-client'));
   }
 
   /* Reprint from the PWO panel: uses the product name and batch typed on that panel. */
@@ -1029,7 +1050,7 @@
       if (!labels || !labels.length) return;
       if (size === 'small') { printSheets(labels, stickerStart($('job-sticker-start'))); return; }
       var own = state.job && labels.every(function (l) { return l.jobBookingId === state.job.jobBookingId; });
-      printLabels(own ? withLabelEdits(labels, $('label-job-name'), $('batch-no')) : labels);
+      printLabels(own ? withLabelEdits(labels, $('label-job-name'), $('batch-no'), $('label-client')) : labels);
     });
   }
 
@@ -1200,7 +1221,7 @@
     });
     $('reprint-result').addEventListener('input', function (e) {
       var preview = $('reprint-preview');
-      if (/^reprint-(job-name|batch)$/.test(e.target.id) && preview && !preview.hidden) renderReprintPreview();
+      if (/^reprint-(client|job-name|batch)$/.test(e.target.id) && preview && !preview.hidden) renderReprintPreview();
     });
 
     $('ranges-form').addEventListener('submit', loadRanges);
