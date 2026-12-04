@@ -1,0 +1,233 @@
+import { useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { ddmmyyyy, get, inr, post, TOOL_LABEL, href } from '../api'
+import { useAuth } from '../auth'
+import { StatusBadge, toolNumber } from './Register'
+import PoCard from './PoCard'
+
+type Order = Record<string, any> & {
+  id: string; tool_type: string; tool_no: number | null; repeat_no: number; dup_no: number; order_code: string
+}
+
+const SPEC_LABEL: Record<string, string> = {
+  board: 'Board', machine: 'Machine', pertinax: 'Pertinax', nick: 'Nick', wood_size: 'Wood size', emboss: 'Emboss',
+  attached: 'Attached', metal: 'Metal', thickness: 'Thickness', pieces: 'Pieces',
+  width_cm: 'Width (cm)', height_cm: 'Height (cm)',
+}
+const FIG_LABEL: Record<string, string> = {
+  total_in: 'Total rule (in)', perforation_in: 'Perforation (in)', width_cm: 'Width (cm)', height_cm: 'Height (cm)', pieces: 'Pieces',
+}
+
+/** Edit, repeat, mark received and cancel. */
+function Actions({ o }: { o: Order }) {
+  const { can } = useAuth()
+  const qc = useQueryClient()
+  const [open, setOpen] = useState<'' | 'received' | 'cancel'>('')
+  const [date, setDate] = useState(new Date().toLocaleDateString('en-CA'))
+  const [reason, setReason] = useState('')
+  const [error, setError] = useState('')
+  const locked = o.cancelled || o.billing_status === 'billed' || !!o.invoice_id
+
+  async function run(path: string, body: unknown) {
+    setError('')
+    try {
+      await post(`/api/orders/${o.id}/${path}`, body)
+      setOpen('')
+      qc.invalidateQueries({ queryKey: ['order', o.id] })
+      qc.invalidateQueries({ queryKey: ['orders'] })
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+
+  return (
+    <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+      {!locked && can('prepress') && <Link className="btn-ghost" to={`/orders/${o.id}/edit`}>Edit</Link>}
+      {o.tool_type === 'die' && o.tool_no != null && can('prepress') && (
+        <Link className="btn-ghost" to={`/orders/new?tool_type=die&repeat_of=${o.id}`}>Repeat this die</Link>
+      )}
+      {!locked && can('prepress', 'coordinator') && (o.received
+        ? <button className="btn-ghost" onClick={() => run('received', { received: false })}>Undo received</button>
+        : <button className="btn-ghost" onClick={() => setOpen(open === 'received' ? '' : 'received')}>Mark received</button>)}
+      {!locked && can('admin') && (
+        <button className="btn-ghost text-red-700" onClick={() => setOpen(open === 'cancel' ? '' : 'cancel')}>Cancel order</button>
+      )}
+      {open === 'received' && (
+        <div className="flex w-full items-end justify-end gap-2">
+          <div><label className="label">Received on</label>
+            <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
+          <button className="btn-primary" onClick={() => run('received', { received: true, received_date: date })}>Save</button>
+        </div>
+      )}
+      {open === 'cancel' && (
+        <div className="flex w-full items-end justify-end gap-2">
+          <div className="w-96"><label className="label">Reason for cancelling (kept on the order)</label>
+            <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} /></div>
+          <button className="btn-primary" disabled={reason.trim().length < 3}
+            onClick={() => run('cancel', { reason })}>Confirm cancel</button>
+        </div>
+      )}
+      {error && <p className="w-full text-right text-sm text-red-600">{error}</p>}
+    </div>
+  )
+}
+
+/** The order page. Phase 2 shows the register data; PDF, estimate, POs and checks arrive in later phases. */
+export default function OrderPage() {
+  const { id } = useParams()
+  const q = useQuery({ queryKey: ['order', id], queryFn: () => get<Order>(`/api/orders/${id}`) })
+  const o = q.data
+  if (q.error) return <p className="text-red-600">{(q.error as Error).message}</p>
+  if (!o) return <p className="text-slate-500">Loading…</p>
+
+  const facts: [string, React.ReactNode][] = [
+    ['Order code', <span className="font-mono">{o.order_code}</span>],
+    ['Tool type', TOOL_LABEL[o.tool_type]],
+    ['Plant', o.plant],
+    ['Order date', ddmmyyyy(o.order_date)],
+    ['Vendor', o.vendor_name],
+    ['MIS numbers', (o.mis_numbers ?? []).join(', ')],
+    ['Job code', o.job_code],
+    ['Ups', `${o.ups ?? o.ups_text ?? ''}${o.ups_mixed ? ' (mixed)' : ''}`],
+    ['Job dimension', o.dimension_mm ? [o.dimension_mm.l, o.dimension_mm.b, o.dimension_mm.h].filter((x) => x != null).join(' × ') + ' mm' : o.dimension_text],
+    ...Object.entries(o.spec ?? {}).filter(([, v]) => v).map(([k, v]) => [SPEC_LABEL[k] ?? k, String(v)] as [string, string]),
+    ['Plan date', ddmmyyyy(o.plan_date)],
+    ['Remarks', o.remarks],
+    ['Received', o.received ? `Yes${o.received_date ? `, ${ddmmyyyy(o.received_date)}` : ''}` : 'No'],
+    ['Billing', o.billing_status === 'closed_legacy' ? 'Closed (imported, older than 30 days)' : o.billing_status],
+    ['Entered by', o.created_by_name],
+  ]
+  const meas = o.measurement
+  const files = o.files ?? {}
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-baseline gap-3">
+        <Link to="/" className="text-brand-600 hover:underline">← Register</Link>
+        <h1 className="text-lg font-semibold">{TOOL_LABEL[o.tool_type]} {toolNumber(o)}</h1>
+        <StatusBadge status={o.status} />
+        {o.legacy && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">Imported from the sheet</span>}
+        <Actions o={o} />
+      </div>
+      {o.cancelled && (
+        <p className="rounded bg-red-50 p-2 text-sm text-red-800">
+          Cancelled{o.cancelled_by_name ? ` by ${o.cancelled_by_name}` : ''}: {o.cancel_reason}
+        </p>
+      )}
+      <p className="card font-mono text-xs">{o.description}</p>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="card">
+          <h2 className="mb-2 font-semibold">Order</h2>
+          <table className="tbl"><tbody>
+            {facts.filter(([, v]) => v !== '' && v != null).map(([k, v]) => <tr key={k}><td className="w-40 text-slate-500">{k}</td><td>{v}</td></tr>)}
+          </tbody></table>
+        </div>
+
+        <div className="space-y-4">
+          <div className="card">
+            <h2 className="mb-2 font-semibold">Value</h2>
+            <table className="tbl"><tbody>
+              {o.estimate?.available ? <>
+                {o.estimate.lines.map((l: any) => (
+                  <tr key={l.label}>
+                    <td className="text-slate-500">{l.label}<div className="text-xs">{l.qty} {l.unit} × {inr(l.rate)}</div></td>
+                    <td className="text-right">{inr(l.amount)}</td>
+                  </tr>
+                ))}
+                <tr className="font-semibold"><td>Tentative (before GST)</td><td className="text-right">{inr(o.estimate.total)}</td></tr>
+                {(o.estimate.warnings ?? []).map((w: string) => <tr key={w}><td colSpan={2} className="text-xs text-amber-700">{w}</td></tr>)}
+              </> : (
+                <tr><td className="w-40 text-slate-500">Tentative</td>
+                  <td className="text-slate-500">{o.legacy ? 'No estimate (no PDF measured)' : (o.estimate?.warnings ?? []).join(' ') || 'No estimate'}</td></tr>
+              )}
+              {o.legacy_invoice && <>
+                <tr><td className="text-slate-500">Invoice</td><td>{o.legacy_invoice.no}{o.legacy_invoice.date ? `, ${ddmmyyyy(o.legacy_invoice.date)}` : ''}</td></tr>
+                <tr><td className="text-slate-500">Billed value</td><td>{inr(o.invoice_line_value)}</td></tr>
+              </>}
+              {o.invoice && !o.invoice.legacy && <>
+                <tr><td className="text-slate-500">Bill</td><td>
+                  <Link className="text-brand-600 hover:underline" to={`/bills/${o.invoice.id}`}>{o.invoice.invoice_no}</Link>
+                  {o.invoice.invoice_date ? `, ${ddmmyyyy(o.invoice.invoice_date)}` : ''} · {String(o.invoice.status).replace(/_/g, ' ')}
+                </td></tr>
+                <tr><td className="text-slate-500">Billed value</td><td>{inr(o.invoice_line_value)}</td></tr>
+              </>}
+              {o.invoice && o.invoice.lines?.length > 1 && (
+                <tr><td className="text-slate-500">Same invoice</td>
+                  <td className="text-xs">{o.invoice.lines.filter((l: any) => l.order_code !== o.order_code)
+                    .map((l: any) => <div key={l.order_code}>
+                      <Link className="text-brand-600 hover:underline" to={`/orders/${l.order_id}`}>{l.order_code}</Link> · {inr(l.line_total)}
+                    </div>)}</td></tr>
+              )}
+            </tbody></table>
+          </div>
+
+          <PoCard order={o} />
+
+          {(files.main_pdf || meas) && (
+            <div className="card space-y-2">
+              <h2 className="font-semibold">PDF and measurement</h2>
+              {meas?.preview_id && (
+                <a href={href(`/api/files/${files.main_pdf}`)} target="_blank" rel="noreferrer">
+                  <img src={href(`/api/files/${meas.preview_id}`)} alt="PDF preview" className="max-h-80 w-full rounded border object-contain" />
+                </a>
+              )}
+              {meas && (
+                <table className="tbl">
+                  <thead><tr><th></th><th className="text-right">From the PDF</th><th className="text-right">Used</th></tr></thead>
+                  <tbody>
+                    {Object.entries(meas.used ?? {}).map(([k, v]) => (
+                      <tr key={k} className={meas.corrected_fields?.includes(k) ? 'text-amber-800' : ''}>
+                        <td className="text-slate-500">{FIG_LABEL[k] ?? k}</td>
+                        <td className="text-right">{meas.measured?.[k] ?? '—'}</td>
+                        <td className="text-right">{String(v ?? '—')}{meas.corrected_fields?.includes(k) ? ' (corrected)' : ''}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              {meas && <p className="text-xs text-slate-500">Method: {meas.method}</p>}
+              <div className="text-sm">
+                {[files.main_pdf, ...(files.extra ?? [])].filter(Boolean).map((fid: string) => (
+                  <div key={fid}>
+                    <a className="text-brand-600 hover:underline" href={href(`/api/files/${fid}?inline=false`)}>{o.file_info?.[fid]?.name ?? 'file'}</a>
+                    {fid === files.main_pdf ? ' (main PDF)' : ''}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {o.siblings && o.siblings.length > 1 && (
+            <div className="card">
+              <h2 className="mb-2 font-semibold">All orders of this number</h2>
+              <table className="tbl"><tbody>
+                {o.siblings.map((s: any) => (
+                  <tr key={s.id} className={s.id === o.id ? 'font-semibold' : ''}>
+                    <td><Link className="text-brand-600 hover:underline" to={`/orders/${s.id}`}>{s.order_code}</Link></td>
+                    <td>{ddmmyyyy(s.order_date)}</td><td>{s.billing_status}</td>
+                    <td className="text-right">{s.invoice_line_value != null ? inr(s.invoice_line_value) : ''}</td>
+                  </tr>
+                ))}
+              </tbody></table>
+            </div>
+          )}
+
+          {o.legacy_data && (
+            <div className="card">
+              <h2 className="mb-2 font-semibold">As written in the sheet</h2>
+              <table className="tbl"><tbody>
+                <tr><td className="w-40 text-slate-500">Row</td><td>{o.legacy_data.row}</td></tr>
+                {o.number_text && <tr><td className="text-slate-500">Number cell</td><td>{o.number_text}</td></tr>}
+                {o.legacy_data.remarks && <tr><td className="text-slate-500">Remarks</td><td>{o.legacy_data.remarks}</td></tr>}
+                {o.legacy_data.sheet_tentative && <tr><td className="text-slate-500">Sheet tentative</td><td>{o.legacy_data.sheet_tentative}</td></tr>}
+                {o.vendor_raw && <tr><td className="text-slate-500">Vendor</td><td>{o.vendor_raw}</td></tr>}
+              </tbody></table>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
