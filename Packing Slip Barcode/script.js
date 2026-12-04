@@ -295,7 +295,7 @@
       '<div style="' + turn + '">' +
       '<div class="label-inner" style="left:' + (s.margin + s.offsetX) + 'mm;top:' + (s.margin + s.offsetY) + 'mm;' +
       'width:' + (bw - 2 * s.margin) + 'mm;height:' + (bh - 2 * s.margin) + 'mm">' +
-      line('Client Name', data.clientName, true) +
+      (data.clientName ? line('Client Name', data.clientName, true) : '') +
       line('PWO NO', data.jobBookingNo) +
       line('Product Code', data.productCode) +
       line('Product Name', data.jobName, true) +
@@ -606,7 +606,7 @@
         $('label-job-name').value = data.job.jobName || '';
         $('batch-no').value = '';
       }
-      $('label-client').placeholder = data.job.clientName || '';
+      $('label-client').placeholder = NO_CLIENT;
       $('label-job-name').placeholder = data.job.jobName || '';
       fillBatchList($('batch-list'), data.batches);
       $('batch-hint').textContent = batchHint(data.batches);
@@ -641,6 +641,12 @@
   /* What prints as Product Name: the edited name, or the ERP name if it was cleared. */
   function labelName(typed, job) {
     return typedOr(typed, job.jobName);
+  }
+
+  /* The client name as typed. Blank is allowed: the label then has no Client Name line. */
+  var NO_CLIENT = 'Blank = no client name';
+  function clientOnLabel(typed) {
+    return String(typed == null ? '' : typed).trim();
   }
 
   /* Typed text, or the ERP value when the box was left blank. */
@@ -708,7 +714,7 @@
       labels[0].jobBookingNo !== job.jobBookingNo) return labels;
     return labels.map(function (l) {
       return Object.assign({}, l, {
-        clientName: typedOr($('label-client').value, job.clientName),
+        clientName: clientOnLabel($('label-client').value),
         jobName: labelName($('label-job-name').value, job)
       });
     });
@@ -749,7 +755,7 @@
     }).then(function (data) {
       var job = data.job;
       var name = labelName($('label-job-name').value, job);
-      var client = typedOr($('label-client').value, job.clientName);
+      var client = clientOnLabel($('label-client').value);
       var typed = $('batch-no').value.trim();
       // A saved batch prints as the ERP has it, so a reprint shows the same text.
       var batchNo = data.savedBatchNo || typed;
@@ -863,7 +869,7 @@
     $('mixed-client-row').hidden = !rows.length;
     if (!rows.length) $('mixed-client-name').value = '';
     else {
-      $('mixed-client-name').placeholder = rows[0].job.clientName || '';
+      $('mixed-client-name').placeholder = NO_CLIENT;
       if (!state.mixedClientSet) $('mixed-client-name').value = rows[0].job.clientName || '';
     }
     state.mixedClientSet = rows.length > 0;
@@ -939,7 +945,7 @@
       var lines = data.lines.map(function (j) {
         var m = byJob[j.jobBookingId] || {};
         return {
-          clientName: typedOr(client, j.clientName), jobBookingNo: j.jobBookingNo, productCode: j.productCode,
+          clientName: clientOnLabel(client), jobBookingNo: j.jobBookingNo, productCode: j.productCode,
           jobName: labelName(m.labelName, j), qtyPerBox: j.qtyPerBox,
           batchNo: j.savedBatchNo || String(m.batchNo || '').trim()
         };
@@ -1005,7 +1011,7 @@
         (single
           ? '<div class="form-row"><label class="field grow"><span>Client name on label</span>' +
             '<input id="reprint-client" type="text" maxlength="200" autocomplete="off" value="' + esc(rows[0].clientName) +
-            '" placeholder="' + esc(rows[0].clientName) + '" /></label>' +
+            '" placeholder="' + esc(NO_CLIENT) + '" /></label>' +
             '<label class="field grow"><span>Product name on label</span>' +
             '<input id="reprint-job-name" type="text" maxlength="500" autocomplete="off" value="' + esc(rows[0].jobName) +
             '" placeholder="' + esc(rows[0].jobName) + '" /></label>' +
@@ -1054,7 +1060,7 @@
     if (!nameInput) return labels;
     return labels.map(function (l) {
       var copy = Object.assign({}, l);
-      if (clientInput) copy.clientName = typedOr(clientInput.value, l.clientName);
+      if (clientInput) copy.clientName = clientOnLabel(clientInput.value);
       copy.jobName = labelName(nameInput.value, l);
       copy.batchNo = batchInput.value.trim();
       return copy;
