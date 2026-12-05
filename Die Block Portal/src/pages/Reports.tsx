@@ -15,8 +15,9 @@ const REPORTS: { key: string; title: string; why: string }[] = [
   { key: 'exceptions', title: 'Exceptions log', why: 'Every failed check and its reason' },
   { key: 'billed_vs_tentative', title: 'Billed against tentative', why: 'Is a vendor consistently over the estimate?' },
   { key: 'vendor_spend', title: 'Vendor spend', why: 'Billed value by vendor, tool type, plant and month' },
-  { key: 'job_cost', title: 'Tooling cost per job', why: 'Every tool ordered for one MIS number or job code' },
+  { key: 'job_cost', title: 'Tooling cost per job', why: 'Every tool ordered for one MIS number, job code or ERP job card' },
   { key: 'repeat_dies', title: 'Repeat dies', why: 'Dies remade most often, with their total cost' },
+  { key: 'erp_unmatched', title: 'Not linked to an ERP job', why: 'Orders since April 2025 with no ERP job card, and why' },
 ]
 
 function cell(c: Col, v: any) {
@@ -81,7 +82,7 @@ export default function Reports() {
         <div><label className="label">To</label><input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
         {name === 'job_cost' && (
           <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); setMisApplied(mis.trim()) }}>
-            <div><label className="label">MIS number or job code</label><input className="input" value={mis} onChange={(e) => setMis(e.target.value)} placeholder="12345 or 1234-1" /></div>
+            <div><label className="label">MIS number, job code or ERP job card</label><input className="input" value={mis} onChange={(e) => setMis(e.target.value)} placeholder="12345, 1234-1 or J01234_26_27" /></div>
             <button className="btn-primary">Show</button>
           </form>
         )}

@@ -5,6 +5,7 @@ import { ddmmyyyy, get, inr, post, TOOL_LABEL, href } from '../api'
 import { useAuth } from '../auth'
 import { StatusBadge, toolNumber } from './Register'
 import PoCard from './PoCard'
+import { ErpPanel } from '../erp'
 
 type Order = Record<string, any> & {
   id: string; tool_type: string; tool_no: number | null; repeat_no: number; dup_no: number; order_code: string
@@ -76,6 +77,8 @@ function Actions({ o }: { o: Order }) {
 /** The order page. Phase 2 shows the register data; PDF, estimate, POs and checks arrive in later phases. */
 export default function OrderPage() {
   const { id } = useParams()
+  const { can } = useAuth()
+  const qc = useQueryClient()
   const q = useQuery({ queryKey: ['order', id], queryFn: () => get<Order>(`/api/orders/${id}`) })
   const o = q.data
   if (q.error) return <p className="text-red-600">{(q.error as Error).message}</p>
@@ -116,6 +119,9 @@ export default function OrderPage() {
         </p>
       )}
       <p className="card font-mono text-xs">{o.description}</p>
+
+      <ErpPanel orderId={o.id} erp={o.erp} canRefresh={can('prepress', 'coordinator')}
+        onChange={() => qc.invalidateQueries({ queryKey: ['order', o.id] })} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="card">

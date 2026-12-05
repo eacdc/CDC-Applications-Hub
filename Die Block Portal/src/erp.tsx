@@ -1,0 +1,124 @@
+import { useState } from 'react'
+import { ddmmyyyy, get, post } from './api'
+
+/** A job card of the ERP (IndusEnterprise). */
+export type ErpJob = {
+  plant: string; job_booking_id: number; job_no: string; job_date: string; client: string | null; job_name: string | null
+  mis: string | null; qty: number | null; status: 'open' | 'closed' | 'cancelled'; matched_by: 'job_code' | 'mis'
+}
+export type ErpLink = {
+  status: 'job' | 'product' | 'not_found' | 'no_numbers' | 'before_erp' | 'error'
+  jobs: ErpJob[]; mis_checked: string[]; product_jobs: number; checked_at: string; error?: string
+}
+
+export const ERP_STATUS: Record<ErpLink['status'], [string, string]> = {
+  job: ['Linked to ERP job', 'bg-green-100 text-green-800'],
+  product: ['Product in ERP, no job card near the order date', 'bg-amber-100 text-amber-800'],
+  not_found: ['MIS number / job code not in the ERP', 'bg-red-100 text-red-800'],
+  no_numbers: ['No MIS number or job code', 'bg-red-100 text-red-800'],
+  before_erp: ['Before the ERP (April 2025)', 'bg-slate-100 text-slate-600'],
+  error: ['ERP could not be read', 'bg-red-100 text-red-800'],
+}
+
+/** "J01234_26_27" -> "1234" */
+export const jobNumber = (jobNo: string) => (/^J?0*(\d+)/i.exec(jobNo)?.[1] ?? '')
+
+function JobTable({ jobs, onPick }: { jobs: ErpJob[]; onPick?: (j: ErpJob) => void }) {
+  return (
+    <table className="tbl">
+      <thead><tr><th>Job card</th><th>Date</th><th>Client</th><th>Job name</th><th>MIS</th><th className="text-right">Qty</th><th>Status</th>{onPick && <th></th>}</tr></thead>
+      <tbody>
+        {jobs.map((j) => (
+          <tr key={`${j.plant}-${j.job_booking_id}`} className={j.status === 'open' ? '' : 'text-slate-500'}>
+            <td className="font-medium">{j.job_no}</td>
+            <td>{ddmmyyyy(j.job_date)}</td>
+            <td>{j.client}</td>
+            <td>{j.job_name}</td>
+            <td>{j.mis}</td>
+            <td className="text-right">{j.qty ?? ''}</td>
+            <td>{j.status}</td>
+            {onPick && <td><button type="button" className="btn-ghost" onClick={() => onPick(j)}>Use</button></td>}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+/** On the order form: look a job up in the ERP by job code or MIS number, and fill the order from it. */
+export function ErpFinder({ plant, date, code, mis, onPick }: {
+  plant: string; date: string; code: string; mis: string; onPick: (j: ErpJob) => void
+}) {
+  const [jobs, setJobs] = useState<ErpJob[] | null>(null)
+  const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function find() {
+    setBusy(true); setMsg(''); setJobs(null)
+    try {
+      const q = new URLSearchParams({ plant })
+      if (date) q.set('date', date)
+      if (code.trim()) q.set('code', code.trim())
+      else q.set('mis', mis)
+      const r = await get<ErpJob[]>(`/api/erp/jobs?${q}`)
+      setJobs(r)
+      if (!r.length) setMsg(code.trim() ? `No job card ${code} in the ERP for this year.` : 'No job card with this MIS number in the ERP.')
+    } catch (e) {
+      setMsg((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const can = !!(code.trim() || mis.trim())
+  return (
+    <div className="col-span-2 md:col-span-4">
+      <button type="button" className="btn-ghost" disabled={!can || busy} onClick={find}
+        title="Uses the job code if given, otherwise the MIS numbers">
+        {busy ? 'Looking in the ERP…' : 'Find job in ERP'}
+      </button>
+      {!can && <span className="ml-2 text-xs text-slate-500">Type a job code or MIS number first</span>}
+      {msg && <span className="ml-2 text-sm text-amber-700">{msg}</span>}
+      {jobs && jobs.length > 0 && (
+        <div className="mt-2 overflow-x-auto">
+          <JobTable jobs={jobs} onPick={(j) => { onPick(j); setJobs(null) }} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** On the order page: the ERP job cards the order is linked to. */
+export function ErpPanel({ orderId, erp, canRefresh, onChange }: {
+  orderId: string; erp: ErpLink | null | undefined; canRefresh: boolean; onChange: () => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [label, cls] = ERP_STATUS[erp?.status ?? 'not_found'] ?? ['', '']
+  async function refresh() {
+    setBusy(true); setErr('')
+    try {
+      await post(`/api/orders/${orderId}/erp`)
+      onChange()
+    } catch (e) {
+      setErr((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="card space-y-2">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="font-semibold">ERP job card</h2>
+        {erp ? <span className={`rounded px-2 py-0.5 text-xs ${cls}`}>{label}</span> : <span className="text-xs text-slate-500">Not checked yet</span>}
+        {canRefresh && <button className="btn-ghost" disabled={busy} onClick={refresh}>{busy ? 'Checking…' : 'Check ERP again'}</button>}
+        {erp?.checked_at && <span className="text-xs text-slate-500">checked {ddmmyyyy(erp.checked_at.slice(0, 10))}</span>}
+      </div>
+      {err && <p className="text-red-600">{err}</p>}
+      {erp?.error && <p className="text-sm text-red-700">{erp.error}</p>}
+      {erp?.status === 'product' && (
+        <p className="text-sm text-slate-600">MIS {erp.mis_checked.join(', ')} has {erp.product_jobs} job card(s) in the ERP, none within 90 days of this order.</p>
+      )}
+      {erp?.status === 'not_found' && erp.mis_checked.length > 0 && <p className="text-sm text-slate-600">Looked for MIS {erp.mis_checked.join(', ')}.</p>}
+      {erp && erp.jobs.length > 0 && <div className="overflow-x-auto"><JobTable jobs={erp.jobs} /></div>}
+    </div>
+  )
+}
