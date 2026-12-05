@@ -28,7 +28,7 @@ export default function Users() {
       {error && <p className="text-red-600">{error}</p>}
       <div className="card">
         <table className="tbl">
-          <thead><tr><th>Name</th><th>Email</th><th>Roles</th><th>Active</th><th></th></tr></thead>
+          <thead><tr><th>Name</th><th>Login</th><th>Roles</th><th>Active</th><th></th></tr></thead>
           <tbody>
             {users.data?.map((u) => (
               <tr key={u.id} className={u.active ? '' : 'text-slate-400'}>
@@ -42,6 +42,7 @@ export default function Users() {
                       {r}
                     </label>
                   ))}
+                  {u.roles.length === 0 && <span className="text-xs text-slate-500">view only</span>}
                 </td>
                 <td>
                   <input type="checkbox" checked={u.active}
@@ -62,14 +63,14 @@ export default function Users() {
       <form className="card flex flex-wrap items-end gap-3" onSubmit={(e) => {
         e.preventDefault()
         run(async () => {
-          await post('/api/users', form)
+          await post('/api/users', { ...form, email: form.email.trim() || form.name })
           setForm({ name: '', email: '', password: '', roles: ['prepress'] })
         })
       }}>
         <div><label className="label">Name</label>
           <input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></div>
-        <div><label className="label">Email</label>
-          <input className="input" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} required /></div>
+        <div><label className="label">Login (name or email)</label>
+          <input className="input" value={form.email} placeholder="same as name" onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
         <div><label className="label">Password</label>
           <input className="input" type="password" minLength={8} value={form.password} autoComplete="new-password"
             onChange={(e) => setForm({ ...form, password: e.target.value })} required /></div>
@@ -82,6 +83,7 @@ export default function Users() {
           ))}
         </div>
         <button className="btn-primary">Add user</button>
+        <p className="w-full text-xs text-slate-500">Tick no role for someone who only needs to look (sales, management).</p>
       </form>
     </div>
   )
