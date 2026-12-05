@@ -29,8 +29,8 @@ export default function Login() {
           <p className="text-xs text-slate-500">CDC Printers Pvt. Ltd.</p>
         </div>
         <div>
-          <label className="label" htmlFor="email">Email</label>
-          <input id="email" className="input" type="email" autoComplete="username" value={email}
+          <label className="label" htmlFor="email">Name or email</label>
+          <input id="email" className="input" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} value={email}
             onChange={(e) => setEmail(e.target.value)} required />
         </div>
         <div>
