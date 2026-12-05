@@ -34,9 +34,9 @@ export default function Login() {
             onChange={(e) => setEmail(e.target.value)} required />
         </div>
         <div>
-          <label className="label" htmlFor="pw">Password</label>
+          <label className="label" htmlFor="pw">Password <span className="text-slate-400">(admins only)</span></label>
           <input id="pw" className="input" type="password" autoComplete="current-password" value={password}
-            onChange={(e) => setPassword(e.target.value)} required />
+            onChange={(e) => setPassword(e.target.value)} />
         </div>
         {error && <p className="text-red-600">{error}</p>}
         <button className="btn-primary w-full justify-center" disabled={busy}>Sign in</button>
