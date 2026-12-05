@@ -38,7 +38,15 @@ export default function Users() {
                   {ROLES.map((r) => (
                     <label key={r} className="inline-flex items-center gap-1">
                       <input type="checkbox" checked={u.roles.includes(r)}
-                        onChange={() => run(() => patch(`/api/users/${u.id}`, { roles: toggle(u.roles, r) }))} />
+                        onChange={() => run(async () => {
+                          const roles = toggle(u.roles, r)
+                          let password: string | null | undefined
+                          if (r === 'admin' && roles.includes('admin')) {
+                            password = prompt(`An admin signs in with a password. Password for ${u.name} (at least 8 characters)`)
+                            if (!password) return
+                          }
+                          await patch(`/api/users/${u.id}`, password ? { roles, password } : { roles })
+                        })} />
                       {r}
                     </label>
                   ))}
@@ -49,10 +57,10 @@ export default function Users() {
                     onChange={() => run(() => patch(`/api/users/${u.id}`, { active: !u.active }))} />
                 </td>
                 <td>
-                  <button className="text-brand-600 hover:underline" onClick={() => {
+                  {u.roles.includes('admin') && <button className="text-brand-600 hover:underline" onClick={() => {
                     const pw = prompt(`New password for ${u.name} (at least 8 characters)`)
                     if (pw) run(() => patch(`/api/users/${u.id}`, { password: pw }))
-                  }}>Reset password</button>
+                  }}>Reset password</button>}
                 </td>
               </tr>
             ))}
@@ -71,9 +79,9 @@ export default function Users() {
           <input className="input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></div>
         <div><label className="label">Login (name or email)</label>
           <input className="input" value={form.email} placeholder="same as name" onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
-        <div><label className="label">Password</label>
+        {form.roles.includes('admin') && <div><label className="label">Password (admins only)</label>
           <input className="input" type="password" minLength={8} value={form.password} autoComplete="new-password"
-            onChange={(e) => setForm({ ...form, password: e.target.value })} required /></div>
+            onChange={(e) => setForm({ ...form, password: e.target.value })} required /></div>}
         <div className="space-x-3 pb-2">
           {ROLES.map((r) => (
             <label key={r} className="inline-flex items-center gap-1">
@@ -83,7 +91,7 @@ export default function Users() {
           ))}
         </div>
         <button className="btn-primary">Add user</button>
-        <p className="w-full text-xs text-slate-500">Tick no role for someone who only needs to look (sales, management).</p>
+        <p className="w-full text-xs text-slate-500">Everyone signs in with their name only; admins also need a password. Tick no role for someone who only needs to look (sales, management).</p>
       </form>
     </div>
   )
