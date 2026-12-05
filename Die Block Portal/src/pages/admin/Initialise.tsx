@@ -11,6 +11,44 @@ type Result = {
   invoices: number; vendors_created: number; next_numbers: Record<string, number>
 }
 
+const ERP_LABEL: Record<string, string> = {
+  job: 'linked to a job card', product: 'product found, no job card near the date', not_found: 'not found in the ERP',
+  no_numbers: 'no MIS number or job code', before_erp: 'before the ERP (April 2025)', error: 'ERP could not be read',
+}
+
+/** Admin-only: check every order against the ERP's job cards again. */
+function ErpLinkAll() {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [counts, setCounts] = useState<Record<string, number> | null>(null)
+  async function run() {
+    setBusy(true); setError(''); setCounts(null)
+    try {
+      setCounts(await post<Record<string, number>>('/api/erp/link-all'))
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="card space-y-2">
+      <h2 className="font-semibold">Link orders to ERP job cards</h2>
+      <p className="text-sm text-slate-600">
+        Looks up every order's job code and MIS numbers in the ERP and stores the job cards found. New and edited orders
+        are linked when saved; run this after fixing many orders, or to pick up job cards made after the order.
+      </p>
+      <button className="btn-primary" disabled={busy} onClick={run}>{busy ? 'Checking every order…' : 'Check all orders'}</button>
+      {error && <p className="text-red-600">{error}</p>}
+      {counts && (
+        <ul className="list-disc pl-5 text-sm">
+          {Object.entries(counts).map(([k, n]) => <li key={k}>{n} {ERP_LABEL[k] ?? k}</li>)}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 /** Admin-only: import the Google Sheet register once, on go-live day. */
 export default function Initialise() {
   const vendors = useQuery({ queryKey: ['vendors'], queryFn: () => get<Vendor[]>('/api/vendors') })
@@ -55,6 +93,7 @@ export default function Initialise() {
 
   return (
     <div className="space-y-4">
+      <ErpLinkAll />
       <h1 className="text-lg font-semibold">Initialise: import the register</h1>
       <p className="text-slate-600">
         Upload <i>Die Block Register - Packaging.xlsx</i> exported from Google Sheets. Only the DIE ORDER DATA, EMBOSS

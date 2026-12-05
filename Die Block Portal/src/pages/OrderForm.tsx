@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { get, inr, post, put, TOOL_LABEL, type SettingsDoc, type Vendor, href } from '../api'
 import { toolNumber } from './Register'
+import { ErpFinder, jobNumber } from '../erp'
 
 type Measurement = Record<string, any> & { method: string; warnings: string[] }
 type Upload = { file_id: string; preview_id: string | null; measurement: Measurement | null; name: string }
@@ -341,6 +342,14 @@ export default function OrderForm() {
               {txt('job_code', 'Job code', { placeholder: '1234-1' })}
               {txt('client', 'Client')}
               <div className="col-span-2">{txt('product', 'Product name')}</div>
+              <ErpFinder plant={f.plant} date={f.order_date} code={f.job_code} mis={f.mis} onPick={(j) => {
+                const mis = f.mis.split(/[\s,&/]+/).filter(Boolean)
+                if (j.mis && !mis.includes(j.mis)) mis.push(j.mis)
+                set({
+                  client: j.client ?? f.client, product: j.job_name ?? f.product, mis: mis.join(', '),
+                  job_code: f.job_code || (isDie ? '' : `${jobNumber(j.job_no)}-1`),
+                })
+              }} />
               <div className="flex items-end gap-2">
                 <div className="w-20">{txt('ups', 'Ups', { inputMode: 'numeric' })}</div>
                 <label className="mb-2 flex items-center gap-1 text-sm">
