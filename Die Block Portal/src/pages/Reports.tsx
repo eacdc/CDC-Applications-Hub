@@ -96,12 +96,12 @@ export default function Reports() {
         <>
           {r.note && <p className="text-xs text-slate-500">{r.note}</p>}
           {r.summary && r.summary_columns && r.summary.length > 0 && (
-            <div className="card overflow-x-auto p-0">
+            <div className="card overflow-x-auto p-0 sm:p-0">
               <h2 className="px-3 pt-2 font-semibold">Summary</h2>
               <Table columns={r.summary_columns} rows={r.summary} />
             </div>
           )}
-          <div className="card overflow-x-auto p-0">
+          <div className="card overflow-x-auto p-0 sm:p-0">
             <h2 className="px-3 pt-2 font-semibold">{r.title} · {r.rows.length} rows</h2>
             <Table columns={r.columns} rows={r.rows.slice(0, 1000)} link={r.link} totals={r.totals} />
             {r.rows.length > 1000 && <p className="p-3 text-xs text-slate-500">Showing the first 1,000 rows. Export to Excel for all of them.</p>}

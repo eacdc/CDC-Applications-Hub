@@ -138,7 +138,7 @@ export default function OtherOrderForm({ toolType, id, orig }: { toolType: strin
   return (
     <div className="grid gap-4 xl:grid-cols-[1fr_420px]">
       <div className="space-y-4">
-        <div className="card grid grid-cols-2 gap-3 md:grid-cols-4">
+        <div className="card grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
           <div>
             <label className="label">{isFoil ? 'PO number' : 'Order number'}</label>
             {isFoil || editing ? <div className="py-1.5 font-semibold">{no}</div> : (
@@ -156,7 +156,7 @@ export default function OtherOrderForm({ toolType, id, orig }: { toolType: strin
           </div>
           {txt('order_date', 'Order date', { type: 'date' })}
           {isFoil ? txt('delivery_date', 'Delivery date', { type: 'date' }) : txt('plan_date', 'Plan date', { type: 'date' })}
-          <div className="col-span-2">
+          <div className="sm:col-span-2">
             <label className="label">Vendor</label>
             <select className="input" value={f.vendor_id} onChange={(e) => set({ vendor_id: e.target.value })}>
               <option value="">—</option>
@@ -169,7 +169,7 @@ export default function OtherOrderForm({ toolType, id, orig }: { toolType: strin
           <ErpFinder plant={f.plant} date={f.order_date} code={f.job_code} mis="" onPick={(j) => set({
             job_code: j.status === 'sales_order' ? f.job_code : j.job_no, client: j.client ?? f.client, description: f.description || (j.job_name ?? ''),
           })} />
-          <div className="col-span-2 md:col-span-4">
+          <div className="sm:col-span-2 md:col-span-4">
             <ProductInput plant={f.plant} client={f.client} value={f.description} onChange={(v) => set({ description: v })}
               label={isFoil ? 'Job name (on the PO): pick the client\'s product or type' : 'Description (on the PO and in the register): pick the client\'s product or type'} />
           </div>
@@ -180,7 +180,7 @@ export default function OtherOrderForm({ toolType, id, orig }: { toolType: strin
         </div>
 
         {isFoil && (
-          <div className="card grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div className="card grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
             {txt('sales_person', 'Sales person')}
             {txt('foil_type', 'Foil type', { list: 'foil-types' })}
             {txt('foil_colour', 'Foil colour', { list: 'foil-colours' })}

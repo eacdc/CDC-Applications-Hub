@@ -91,8 +91,8 @@ export default function Bills() {
         </div>
       )}
 
-      <div className="card overflow-x-auto p-0">
-        <div className="flex items-center gap-2 border-b px-3 py-2">
+      <div className="card overflow-x-auto p-0 sm:p-0">
+        <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
           <span className="text-sm text-slate-500">Show</span>
           {['', 'draft', 'held', 'passed', 'passed_with_remarks', 'rejected'].map((s) => (
             <button key={s} className={status === s ? 'btn-primary' : 'btn-ghost'} onClick={() => setStatus(s)}>
@@ -100,7 +100,23 @@ export default function Bills() {
             </button>
           ))}
         </div>
-        <table className="tbl">
+        {/* on a phone: one line per bill */}
+        <div className="divide-y md:hidden">
+          {rows.data?.map((r) => (
+            <Link key={r.id} to={`/bills/${r.id}`} className="block px-3 py-2">
+              <div className="flex items-center gap-2">
+                <span className="font-medium text-brand-600">{r.invoice_no ?? '(not read yet)'}</span>
+                <span className="ml-auto"><BillBadge status={r.status} /></span>
+              </div>
+              <div className="flex flex-wrap gap-x-3 text-xs text-slate-500">
+                <span>{r.vendor_name}</span><span>{ddmmyyyy(r.invoice_date)}</span><span>{inr(r.total)}</span>
+                {r.status === 'held' && <span className="text-red-700">{r.failed} to explain</span>}
+              </div>
+            </Link>
+          ))}
+          {rows.data?.length === 0 && <p className="py-6 text-center text-slate-500">No bills.</p>}
+        </div>
+        <table className="tbl hidden md:table">
           <thead><tr><th>Vendor</th><th>Invoice</th><th>Date</th><th>Lines</th><th className="text-right">Total</th><th>Status</th><th>Uploaded</th></tr></thead>
           <tbody>
             {rows.data?.map((r) => (

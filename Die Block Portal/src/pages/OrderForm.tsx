@@ -288,7 +288,7 @@ export default function OrderForm() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-baseline gap-3">
+      <div className="flex flex-wrap items-baseline gap-2 sm:gap-3">
         <Link to={editing ? `/orders/${id}` : '/'} className="text-brand-600 hover:underline">← Back</Link>
         <h1 className="text-lg font-semibold">
           {editing ? `Edit ${orig ? TOOL_LABEL[orig.tool_type] + ' ' + toolNumber(orig) : ''}` : 'New order'}
@@ -322,7 +322,7 @@ export default function OrderForm() {
       {isPackaging(toolType) && (!editing || orig) && (mode === 'new' || repeatOf != null || editing) && (
         <div className="grid gap-4 xl:grid-cols-[1fr_420px]">
           <div className="space-y-4">
-            <div className="card grid grid-cols-2 gap-3 md:grid-cols-4">
+            <div className="card grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
               <div>
                 <label className="label">{isDie ? 'Die number' : 'Order number'}</label>
                 {mode === 'repeat' || repeatNo > 0 ? (
@@ -338,7 +338,7 @@ export default function OrderForm() {
               {sel('plant', lists.plant, 'Plant')}
               {txt('order_date', 'Order date', { type: 'date' })}
               {txt('plan_date', 'Plan date', { type: 'date' })}
-              <div className="col-span-2">
+              <div className="sm:col-span-2">
                 <label className="label">Vendor</label>
                 <select className="input" value={f.vendor_id} onChange={(e) => set({ vendor_id: e.target.value })}>
                   <option value="">—</option>
@@ -348,7 +348,7 @@ export default function OrderForm() {
               {txt('mis', 'MIS numbers', { placeholder: '12345, 12346' })}
               {txt('job_code', 'Job code', { placeholder: '1234-1' })}
               <ClientInput plant={f.plant} value={f.client} onChange={(v) => set({ client: v })} />
-              <div className="col-span-2">
+              <div className="sm:col-span-2">
                 <ProductInput plant={f.plant} client={f.client} value={f.product} onChange={(v) => set({ product: v })}
                   onPick={(p) => { if (p.mis && !f.mis.split(/[\s,&/]+/).includes(p.mis)) set({ mis: f.mis.trim() ? `${f.mis}, ${p.mis}` : p.mis }) }} />
               </div>
@@ -370,8 +370,8 @@ export default function OrderForm() {
             </div>
 
             {isDie ? (
-              <div className="card grid grid-cols-2 gap-3 md:grid-cols-4">
-                <div className="col-span-2">
+              <div className="card grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
+                <div className="sm:col-span-2">
                   <label className="label">Job dimension L × B × H (mm)</label>
                   <div className="flex gap-1">
                     {(['l', 'b', 'h'] as const).map((k) => (
@@ -388,7 +388,7 @@ export default function OrderForm() {
                 {sel('emboss', lists.emboss, 'Emboss')}
               </div>
             ) : (
-              <div className="card grid grid-cols-2 gap-3 md:grid-cols-4">
+              <div className="card grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
                 {txt('width_cm', toolType === 'foil_block' ? 'Block width (cm)' : 'Artwork width (cm)', { inputMode: 'decimal' })}
                 {txt('height_cm', toolType === 'foil_block' ? 'Block height (cm)' : 'Artwork height (cm)', { inputMode: 'decimal' })}
                 {toolType === 'foil_block' && <>

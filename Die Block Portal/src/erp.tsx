@@ -124,7 +124,7 @@ export function ErpFinder({ plant, date, code, mis, onPick }: {
   }
   const can = !!(code.trim() || mis.trim())
   return (
-    <div className="col-span-2 md:col-span-4">
+    <div className="sm:col-span-2 md:col-span-4">
       <button type="button" className="btn-ghost" disabled={!can || busy} onClick={find}
         title="Uses the job code if given, otherwise the MIS numbers">
         {busy ? 'Looking in the ERP…' : 'Find job in ERP'}
