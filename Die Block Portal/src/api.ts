@@ -78,6 +78,7 @@ export const post = <T,>(p: string, b?: unknown) =>
   api<T>(p, { method: 'POST', body: b instanceof FormData ? b : JSON.stringify(b ?? {}) })
 export const put = <T,>(p: string, b: unknown) => api<T>(p, { method: 'PUT', body: JSON.stringify(b) })
 export const patch = <T,>(p: string, b: unknown) => api<T>(p, { method: 'PATCH', body: JSON.stringify(b) })
+export const del = <T,>(p: string) => api<T>(p, { method: 'DELETE' })
 
 export type Role = 'prepress' | 'coordinator' | 'admin'
 export type User = { id: string; name: string; email: string; roles: Role[]; active: boolean }

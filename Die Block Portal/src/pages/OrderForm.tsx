@@ -354,7 +354,7 @@ export default function OrderForm() {
                 if (j.mis && !mis.includes(j.mis)) mis.push(j.mis)
                 set({
                   client: j.client ?? f.client, product: j.job_name ?? f.product, mis: mis.join(', '),
-                  job_code: f.job_code || (isDie ? '' : `${jobNumber(j.job_no)}-1`),
+                  job_code: f.job_code || (isDie || j.status === 'sales_order' ? '' : `${jobNumber(j.job_no)}-1`),
                 })
               }} />
               <div className="flex items-end gap-2">
