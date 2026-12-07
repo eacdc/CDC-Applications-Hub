@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { ddmmyyyy, get, post } from './api'
 
 /** A job card of the ERP (IndusEnterprise). */
@@ -23,6 +24,54 @@ export const ERP_STATUS: Record<ErpLink['status'], [string, string]> = {
   no_numbers: ['No MIS number or job code', 'bg-red-100 text-red-800'],
   before_erp: ['Before the ERP (April 2025)', 'bg-slate-100 text-slate-600'],
   error: ['ERP could not be read', 'bg-red-100 text-red-800'],
+}
+
+/** A client's product, from the ERP or from earlier orders. */
+export type ErpProduct = { name: string; mis: string | null; source: 'erp' | 'portal' }
+
+const same = (a: string, b: string) => a.trim().replace(/\s+/g, ' ').toLowerCase() === b.trim().replace(/\s+/g, ' ').toLowerCase()
+
+/** Client: pick from the ERP's clients and those already on orders, or type a new one. */
+export function ClientInput({ plant, value, onChange, label = 'Client' }: {
+  plant: string; value: string; onChange: (v: string) => void; label?: string
+}) {
+  const id = useId()
+  const q = useQuery({ queryKey: ['erp-clients', plant], queryFn: () => get<string[]>(`/api/erp/clients?plant=${encodeURIComponent(plant)}`), staleTime: 10 * 60_000 })
+  const isNew = !!value.trim() && !!q.data && !q.data.some((n) => same(n, value))
+  return (
+    <div>
+      <label className="label">{label}</label>
+      <input className="input" list={id} value={value} autoComplete="off" placeholder="Type or pick"
+        onChange={(e) => onChange(e.target.value)} />
+      <datalist id={id}>{q.data?.map((n) => <option key={n} value={n} />)}</datalist>
+      {isNew && <p className="text-xs text-slate-500">New client: kept as typed, and offered next time</p>}
+    </div>
+  )
+}
+
+/** Product: the chosen client's products (ERP and earlier orders), or type a new one. Picking one with an MIS number passes it on. */
+export function ProductInput({ plant, client, value, onChange, onPick, label = 'Product name' }: {
+  plant: string; client: string; value: string; onChange: (v: string) => void; onPick?: (p: ErpProduct) => void; label?: string
+}) {
+  const id = useId()
+  const c = client.trim()
+  const q = useQuery({
+    queryKey: ['erp-products', plant, c.toLowerCase()], enabled: c.length > 1, staleTime: 5 * 60_000,
+    queryFn: () => get<ErpProduct[]>(`/api/erp/products?plant=${encodeURIComponent(plant)}&client=${encodeURIComponent(c)}`),
+  })
+  return (
+    <div>
+      <label className="label">{label}</label>
+      <input className="input" list={id} value={value} autoComplete="off" placeholder={c ? 'Type or pick' : 'Pick the client first, or type'}
+        onChange={(e) => {
+          onChange(e.target.value)
+          const hit = q.data?.find((p) => same(p.name, e.target.value))
+          if (hit && onPick) onPick(hit)
+        }} />
+      <datalist id={id}>{q.data?.map((p) => <option key={p.name} value={p.name}>{p.mis ? `MIS ${p.mis}` : ''}</option>)}</datalist>
+      {c.length > 1 && q.data && <p className="text-xs text-slate-500">{q.data.length ? `${q.data.length} products of this client` : 'No products of this client yet'}</p>}
+    </div>
+  )
 }
 
 /** "J01234_26_27" -> "1234" */

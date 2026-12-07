@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ddmmyyyy, get, inr, post, type Vendor } from '../api'
@@ -29,6 +29,9 @@ export default function Bills() {
   const [file, setFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // a small preview of a photo, so the person can see it is sharp before it is read
+  const preview = useMemo(() => (file && file.type.startsWith('image/') ? URL.createObjectURL(file) : ''), [file])
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, [preview])
   const vendors = useQuery({ queryKey: ['vendors'], queryFn: () => get<Vendor[]>('/api/vendors') })
   const rows = useQuery({ queryKey: ['bills', status], queryFn: () => get<Row[]>(`/api/invoices${status ? `?status=${status}` : ''}`) })
 
@@ -65,7 +68,20 @@ export default function Bills() {
           </div>
           <div>
             <label className="label">Scanned bill (PDF or photo)</label>
-            <input type="file" accept="application/pdf,image/jpeg,image/png" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="btn-ghost cursor-pointer">
+                Take photo
+                <input type="file" accept="image/*" capture="environment" className="hidden"
+                  onChange={(e) => { setFile(e.target.files?.[0] ?? null); e.target.value = '' }} />
+              </label>
+              <label className="btn-ghost cursor-pointer">
+                Choose file
+                <input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className="hidden"
+                  onChange={(e) => { setFile(e.target.files?.[0] ?? null); e.target.value = '' }} />
+              </label>
+              {file && <span className="text-sm text-slate-600">{file.name || 'photo'}</span>}
+            </div>
+            {preview && <img src={preview} alt="Bill photo" className="mt-2 max-h-48 rounded border" />}
           </div>
           <button className="btn-primary" disabled={!file || !vendorId || busy} onClick={uploadBill}>
             {busy ? 'Reading the bill…' : 'Upload and read'}

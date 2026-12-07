@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { get, inr, post, put, TOOL_LABEL, TYPE_GROUPS, isPackaging, type SettingsDoc, type Vendor, href } from '../api'
 import OtherOrderForm from './OtherOrderForm'
 import { toolNumber } from './Register'
-import { ErpFinder, jobNumber } from '../erp'
+import { ClientInput, ErpFinder, ProductInput, jobNumber } from '../erp'
 
 type Measurement = Record<string, any> & { method: string; warnings: string[] }
 type Upload = { file_id: string; preview_id: string | null; measurement: Measurement | null; name: string }
@@ -347,8 +347,11 @@ export default function OrderForm() {
               </div>
               {txt('mis', 'MIS numbers', { placeholder: '12345, 12346' })}
               {txt('job_code', 'Job code', { placeholder: '1234-1' })}
-              {txt('client', 'Client')}
-              <div className="col-span-2">{txt('product', 'Product name')}</div>
+              <ClientInput plant={f.plant} value={f.client} onChange={(v) => set({ client: v })} />
+              <div className="col-span-2">
+                <ProductInput plant={f.plant} client={f.client} value={f.product} onChange={(v) => set({ product: v })}
+                  onPick={(p) => { if (p.mis && !f.mis.split(/[\s,&/]+/).includes(p.mis)) set({ mis: f.mis.trim() ? `${f.mis}, ${p.mis}` : p.mis }) }} />
+              </div>
               <ErpFinder plant={f.plant} date={f.order_date} code={f.job_code} mis={f.mis} onPick={(j) => {
                 const mis = f.mis.split(/[\s,&/]+/).filter(Boolean)
                 if (j.mis && !mis.includes(j.mis)) mis.push(j.mis)

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { get, inr, post, put, TOOL_LABEL, type SettingsDoc, type Vendor } from '../api'
-import { ErpFinder } from '../erp'
+import { ClientInput, ErpFinder, ProductInput } from '../erp'
 
 type Estimate = { available: boolean; total: number | null; warnings: string[]; lines: { label: string; qty: number; unit: string; rate: number; amount: number }[] }
 
@@ -165,12 +165,13 @@ export default function OtherOrderForm({ toolType, id, orig }: { toolType: strin
             {!choices.length && <p className="text-xs text-amber-700">No vendor supplies {TOOL_LABEL[toolType]}: tick it on the vendor (Vendors page).</p>}
           </div>
           {txt('job_code', 'Job number', { placeholder: isFoil ? 'J01234_26_27' : 'J01234' })}
-          {txt('client', 'Client')}
+          <ClientInput plant={f.plant} value={f.client} onChange={(v) => set({ client: v })} />
           <ErpFinder plant={f.plant} date={f.order_date} code={f.job_code} mis="" onPick={(j) => set({
             job_code: j.status === 'sales_order' ? f.job_code : j.job_no, client: j.client ?? f.client, description: f.description || (j.job_name ?? ''),
           })} />
           <div className="col-span-2 md:col-span-4">
-            {txt('description', isFoil ? 'Job name (on the PO)' : 'Description (on the PO and in the register)')}
+            <ProductInput plant={f.plant} client={f.client} value={f.description} onChange={(v) => set({ description: v })}
+              label={isFoil ? 'Job name (on the PO): pick the client\'s product or type' : 'Description (on the PO and in the register): pick the client\'s product or type'} />
           </div>
           {!isFoil && <>
             {txt('requested_by', 'Requested by')}
