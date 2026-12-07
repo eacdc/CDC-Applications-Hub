@@ -167,7 +167,7 @@ export default function OtherOrderForm({ toolType, id, orig }: { toolType: strin
           {txt('job_code', 'Job number', { placeholder: isFoil ? 'J01234_26_27' : 'J01234' })}
           {txt('client', 'Client')}
           <ErpFinder plant={f.plant} date={f.order_date} code={f.job_code} mis="" onPick={(j) => set({
-            job_code: j.job_no, client: j.client ?? f.client, description: f.description || (j.job_name ?? ''),
+            job_code: j.status === 'sales_order' ? f.job_code : j.job_no, client: j.client ?? f.client, description: f.description || (j.job_name ?? ''),
           })} />
           <div className="col-span-2 md:col-span-4">
             {txt('description', isFoil ? 'Job name (on the PO)' : 'Description (on the PO and in the register)')}

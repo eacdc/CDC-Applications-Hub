@@ -3,16 +3,21 @@ import { ddmmyyyy, get, post } from './api'
 
 /** A job card of the ERP (IndusEnterprise). */
 export type ErpJob = {
-  plant: string; job_booking_id: number; job_no: string; job_date: string; client: string | null; job_name: string | null
-  mis: string | null; qty: number | null; status: 'open' | 'closed' | 'cancelled'; matched_by: 'job_code' | 'mis'
+  plant: string; job_booking_id: number | null; so_line_id?: number; job_no: string; job_date: string; client: string | null; job_name: string | null
+  mis: string | null; qty: number | null; status: 'open' | 'closed' | 'cancelled' | 'sales_order'; matched_by: 'job_code' | 'mis'
+}
+/** A sales order line whose job card is not made yet. */
+export type ErpSalesOrder = {
+  plant: string; so_line_id: number; so_no: string; so_date: string; client: string | null; job_name: string | null; mis: string | null; qty: number | null
 }
 export type ErpLink = {
-  status: 'job' | 'product' | 'not_found' | 'no_numbers' | 'before_erp' | 'error'
-  jobs: ErpJob[]; mis_checked: string[]; product_jobs: number; checked_at: string; error?: string
+  status: 'job' | 'sales_order' | 'product' | 'not_found' | 'no_numbers' | 'before_erp' | 'error'
+  jobs: ErpJob[]; sales_orders?: ErpSalesOrder[]; mis_checked: string[]; product_jobs: number; checked_at: string; error?: string
 }
 
 export const ERP_STATUS: Record<ErpLink['status'], [string, string]> = {
   job: ['Linked to ERP job', 'bg-green-100 text-green-800'],
+  sales_order: ['Sales order booked, job card not made yet', 'bg-blue-100 text-blue-800'],
   product: ['Product in ERP, no job card near the order date', 'bg-amber-100 text-amber-800'],
   not_found: ['MIS number / job code not in the ERP', 'bg-red-100 text-red-800'],
   no_numbers: ['No MIS number or job code', 'bg-red-100 text-red-800'],
@@ -29,14 +34,14 @@ function JobTable({ jobs, onPick }: { jobs: ErpJob[]; onPick?: (j: ErpJob) => vo
       <thead><tr><th>Job card</th><th>Date</th><th>Client</th><th>Job name</th><th>MIS</th><th className="text-right">Qty</th><th>Status</th>{onPick && <th></th>}</tr></thead>
       <tbody>
         {jobs.map((j) => (
-          <tr key={`${j.plant}-${j.job_booking_id}`} className={j.status === 'open' ? '' : 'text-slate-500'}>
+          <tr key={`${j.plant}-${j.job_booking_id ?? 'so' + j.so_line_id}`} className={j.status === 'open' || j.status === 'sales_order' ? '' : 'text-slate-500'}>
             <td className="font-medium">{j.job_no}</td>
             <td>{ddmmyyyy(j.job_date)}</td>
             <td>{j.client}</td>
             <td>{j.job_name}</td>
             <td>{j.mis}</td>
             <td className="text-right">{j.qty ?? ''}</td>
-            <td>{j.status}</td>
+            <td>{j.status === 'sales_order' ? 'sales order, no job card yet' : j.status}</td>
             {onPick && <td><button type="button" className="btn-ghost" onClick={() => onPick(j)}>Use</button></td>}
           </tr>
         ))}
@@ -119,6 +124,20 @@ export function ErpPanel({ orderId, erp, canRefresh, onChange }: {
       )}
       {erp?.status === 'not_found' && erp.mis_checked.length > 0 && <p className="text-sm text-slate-600">Looked for MIS {erp.mis_checked.join(', ')}.</p>}
       {erp && erp.jobs.length > 0 && <div className="overflow-x-auto"><JobTable jobs={erp.jobs} /></div>}
+      {erp?.sales_orders && erp.sales_orders.length > 0 && (
+        <div className="overflow-x-auto">
+          <p className="text-sm text-slate-600">Booked on a sales order; its job card is not made yet. Check the ERP again once it is.</p>
+          <table className="tbl">
+            <thead><tr><th>Sales order</th><th>Date</th><th>Client</th><th>Job name</th><th>MIS</th><th className="text-right">Qty</th></tr></thead>
+            <tbody>
+              {erp.sales_orders.map((x) => (
+                <tr key={x.so_line_id}><td className="font-medium">{x.so_no}</td><td>{ddmmyyyy(x.so_date)}</td><td>{x.client}</td>
+                  <td>{x.job_name}</td><td>{x.mis}</td><td className="text-right">{x.qty ?? ''}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   )
 }

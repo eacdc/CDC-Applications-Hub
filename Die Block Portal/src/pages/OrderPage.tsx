@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ddmmyyyy, get, inr, post, TOOL_LABEL, href } from '../api'
+import { ddmmyyyy, del, get, inr, post, TOOL_LABEL, href } from '../api'
 import { useAuth } from '../auth'
 import { StatusBadge, toolNumber } from './Register'
 import PoCard from './PoCard'
@@ -22,10 +22,11 @@ const FIG_LABEL: Record<string, string> = {
   total_in: 'Total rule (in)', perforation_in: 'Perforation (in)', width_cm: 'Width (cm)', height_cm: 'Height (cm)', pieces: 'Pieces',
 }
 
-/** Edit, repeat, mark received and cancel. */
+/** Edit, repeat, mark received, cancel, and delete (an order entered in the portal, still only ordered). */
 function Actions({ o }: { o: Order }) {
   const { can } = useAuth()
   const qc = useQueryClient()
+  const nav = useNavigate()
   const [open, setOpen] = useState<'' | 'received' | 'cancel'>('')
   const [date, setDate] = useState(new Date().toLocaleDateString('en-CA'))
   const [reason, setReason] = useState('')
@@ -44,6 +45,18 @@ function Actions({ o }: { o: Order }) {
     }
   }
 
+  async function remove() {
+    if (!confirm(`Delete ${o.order_code} for good? It disappears from the register; the audit log keeps a copy.`)) return
+    setError('')
+    try {
+      await del(`/api/orders/${o.id}`)
+      qc.invalidateQueries({ queryKey: ['orders'] })
+      nav('/')
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+
   return (
     <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
       {!locked && can('prepress') && <Link className="btn-ghost" to={`/orders/${o.id}/edit`}>Edit</Link>}
@@ -56,6 +69,7 @@ function Actions({ o }: { o: Order }) {
       {!locked && can('admin') && (
         <button className="btn-ghost text-red-700" onClick={() => setOpen(open === 'cancel' ? '' : 'cancel')}>Cancel order</button>
       )}
+      {o.can_delete && <button className="btn-ghost text-red-700" onClick={remove}>Delete order</button>}
       {open === 'received' && (
         <div className="flex w-full items-end justify-end gap-2">
           <div><label className="label">Received on</label>
