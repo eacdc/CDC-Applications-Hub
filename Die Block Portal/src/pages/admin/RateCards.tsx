@@ -6,7 +6,23 @@ const FORMULA_LABEL: Record<string, string> = {
   die_rule_length: 'Die by rule length',
   block_piece_area: 'Block by piece area',
   plate_extent: 'Plate by extent',
+  per_sq_inch: 'Per square inch',
 }
+
+/** The formula each tool type is priced by, and a blank card for it. Foil job work has no rate card (its rate is on the PO). */
+const FORMULA_OF: Record<string, string> = {
+  die: 'die_rule_length', emboss_block: 'plate_extent', foil_block: 'block_piece_area',
+  com_die: 'per_sq_inch', com_emboss: 'per_sq_inch', com_foil: 'per_sq_inch', film: 'per_sq_inch',
+}
+const BLANK_RATES: Record<string, Record<string, number>> = {
+  die_rule_length: { rule_per_in: 0, perforation_per_in: 0, corner_clips_per_die: 0, plywood_per_sqft: 0 },
+  block_piece_area: { per_sqcm: 0, border_cm: 2 },
+  plate_extent: { male_per_sqcm: 0, female_per_sqcm: 0, border_cm: 2 },
+  per_sq_inch: { per_sq_inch: 0, minimum: 0 },
+}
+const blankJson = (toolType: string) => JSON.stringify({
+  rates: BLANK_RATES[FORMULA_OF[toolType]], boards: {}, special_items: [], header_charges: [], tolerance_pct: null,
+}, null, 2)
 
 /** Rate cards. A rate change is posted as a new card with a new start date (old orders keep their estimate). */
 export default function RateCards() {
@@ -15,6 +31,7 @@ export default function RateCards() {
   const cards = useQuery({ queryKey: ['rate-cards'], queryFn: () => get<RateCard[]>('/api/rate-cards') })
   const [editing, setEditing] = useState<{ base: RateCard; json: string; from: string } | null>(null)
   const [error, setError] = useState('')
+  const [fresh, setFresh] = useState<{ vendor_id: string; tool_type: string; from: string; json: string } | null>(null)
   const vname = (id: string) => vendors.data?.find((v) => v.id === id)?.name ?? '?'
 
   async function save() {
@@ -32,12 +49,59 @@ export default function RateCards() {
     }
   }
 
+  async function saveFresh() {
+    if (!fresh) return
+    setError('')
+    try {
+      await post('/api/rate-cards', { ...JSON.parse(fresh.json), vendor_id: fresh.vendor_id, tool_type: fresh.tool_type,
+        formula: FORMULA_OF[fresh.tool_type], valid_from: fresh.from })
+      setFresh(null)
+      qc.invalidateQueries({ queryKey: ['rate-cards'] })
+      qc.invalidateQueries({ queryKey: ['vendors'] })
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+
   return (
     <div className="space-y-4">
-      <h1 className="text-lg font-semibold">Rate cards</h1>
+      <div className="flex items-baseline gap-3">
+        <h1 className="text-lg font-semibold">Rate cards</h1>
+        {!fresh && <button className="btn-ghost" onClick={() => setFresh({ vendor_id: '', tool_type: 'com_die', from: '', json: blankJson('com_die') })}>New rate card</button>}
+      </div>
+      {fresh && (
+        <div className="card space-y-2">
+          <h2 className="font-semibold">New rate card</h2>
+          <p className="text-xs text-slate-500">For a vendor's first card of a tool type. Per square inch: <i>minimum</i> is the
+            least a piece is charged (0 for none). <i>header_charges</i> lists the charges a bill may add, e.g.
+            {' '}[{'{'}"label": "Freight", "max": 500, "aliases": ["freight", "courier"]{'}'}].</p>
+          <div className="flex flex-wrap gap-3">
+            <div><label className="label">Vendor</label>
+              <select className="input" value={fresh.vendor_id} onChange={(e) => setFresh({ ...fresh, vendor_id: e.target.value })}>
+                <option value="">—</option>
+                {vendors.data?.filter((v) => v.active).map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+              </select></div>
+            <div><label className="label">Tool type</label>
+              <select className="input" value={fresh.tool_type} onChange={(e) => setFresh({ ...fresh, tool_type: e.target.value, json: blankJson(e.target.value) })}>
+                {Object.keys(FORMULA_OF).map((t) => <option key={t} value={t}>{TOOL_LABEL[t]}</option>)}
+              </select></div>
+            <div><label className="label">Valid from</label>
+              <input className="input" type="date" value={fresh.from} onChange={(e) => setFresh({ ...fresh, from: e.target.value })} /></div>
+            <div className="self-end pb-2 text-sm text-slate-500">{FORMULA_LABEL[FORMULA_OF[fresh.tool_type]]}</div>
+          </div>
+          <label className="label">Rates (JSON)</label>
+          <textarea className="input h-56 font-mono text-xs" value={fresh.json} onChange={(e) => setFresh({ ...fresh, json: e.target.value })} />
+          {error && <p className="text-red-600">{error}</p>}
+          <div className="space-x-2">
+            <button className="btn-primary" disabled={!fresh.vendor_id || !fresh.from} onClick={saveFresh}>Post card</button>
+            <button className="btn-ghost" onClick={() => { setFresh(null); setError('') }}>Cancel</button>
+          </div>
+        </div>
+      )}
       <p className="text-slate-500">
         A vendor without a rate card gets no tentative value, and its bills cannot be processed. To change rates, post a new
-        card with a start date; the current card closes the day before.
+        card with a start date; the current card closes the day before. Foil job work needs no card: its bills are checked
+        against the amount on the PO.
       </p>
       <div className="grid gap-4 lg:grid-cols-2">
         {cards.data?.map((c) => (

@@ -18,8 +18,8 @@ type DimHit = {
   last_order_date: string | null; repeat_count: number; difference_mm: number
 }
 
-export const toolNumber = (r: { tool_no: number | null; repeat_no: number; dup_no?: number; order_code: string }) =>
-  r.tool_no == null ? r.order_code
+export const toolNumber = (r: { tool_no: number | null; repeat_no: number; dup_no?: number; order_code: string; po_no?: string | null }) =>
+  r.po_no ? r.po_no : r.tool_no == null ? r.order_code
     : `${r.tool_no}${r.repeat_no ? ` (RPT ${r.repeat_no})` : ''}${r.dup_no ? ` D${r.dup_no}` : ''}`
 
 const dim = (d: { l: number; b: number; h: number | null } | null) => (d ? [d.l, d.b, d.h].filter((x) => x != null).join('×') : '')
