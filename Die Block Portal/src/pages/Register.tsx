@@ -15,7 +15,7 @@ type Page = { total: number; page: number; page_size: number; rows: Row[] }
 type DimHit = {
   order_id: string; order_code: string; tool_no: number; description: string; dimension_mm: { l: number; b: number; h: number | null }
   ups: number | null; ups_text: string | null; board: string | null; machine: string | null; vendor_name: string | null
-  last_order_date: string | null; repeat_count: number; difference_mm: number
+  last_order_date: string | null; repeat_count: number; difference_mm: number; discarded?: boolean
 }
 
 export const toolNumber = (r: { tool_no: number | null; repeat_no: number; dup_no?: number; order_code: string; po_no?: string | null }) =>
@@ -30,6 +30,7 @@ export const STATUS: Record<string, [string, string]> = {
   billed: ['Billed', 'bg-green-100 text-green-800'],
   closed: ['Closed', 'bg-slate-100 text-slate-600'],
   cancelled: ['Cancelled', 'bg-red-100 text-red-700'],
+  discarded: ['Discarded', 'bg-slate-700 text-white'],
 }
 
 export const StatusBadge = ({ status }: { status: string }) => (
@@ -48,7 +49,7 @@ function useDebounced<T>(v: T, ms = 300) {
 export default function Register() {
   const { can } = useAuth()
   const [q, setQ] = useState('')
-  const [f, setF] = useState({ tool_type: '', vendor_id: '', date_from: '', date_to: '', received: '', billed: '', legacy: '' })
+  const [f, setF] = useState({ tool_type: '', vendor_id: '', date_from: '', date_to: '', received: '', billed: '', legacy: '', discarded: '' })
   const [page, setPage] = useState(1)
   const [showDim, setShowDim] = useState(false)
   const dq = useDebounced(q)
@@ -106,6 +107,7 @@ export default function Register() {
         {sel('received', [['true', 'Received'], ['false', 'Not received']], 'Received')}
         {sel('billed', [['true', 'Billed'], ['false', 'Not billed']], 'Billed')}
         {sel('legacy', [['true', 'From the sheet'], ['false', 'Entered in portal']], 'Source')}
+        {sel('discarded', [['false', 'In use'], ['true', 'Discarded']], 'Discarded')}
       </div>
 
       <div className="card overflow-x-auto p-0">
@@ -188,7 +190,8 @@ function DimensionSearch() {
           <tbody>
             {hits.data.map((d) => (
               <tr key={d.order_id}>
-                <td className="font-medium"><Link className="text-brand-600 hover:underline" to={`/orders/${d.order_id}`}>{d.tool_no}</Link></td>
+                <td className="font-medium"><Link className="text-brand-600 hover:underline" to={`/orders/${d.order_id}`}>{d.tool_no}</Link>
+                  {d.discarded && <div><StatusBadge status="discarded" /></div>}</td>
                 <td className="whitespace-nowrap">{dim(d.dimension_mm)}</td>
                 <td className="max-w-md text-xs">{d.description}</td>
                 <td>{d.ups ?? d.ups_text}</td>

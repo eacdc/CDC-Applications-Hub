@@ -27,7 +27,7 @@ function Actions({ o }: { o: Order }) {
   const { can } = useAuth()
   const qc = useQueryClient()
   const nav = useNavigate()
-  const [open, setOpen] = useState<'' | 'received' | 'cancel'>('')
+  const [open, setOpen] = useState<'' | 'received' | 'cancel' | 'discard'>('')
   const [date, setDate] = useState(new Date().toLocaleDateString('en-CA'))
   const [reason, setReason] = useState('')
   const [error, setError] = useState('')
@@ -70,11 +70,24 @@ function Actions({ o }: { o: Order }) {
         <button className="btn-ghost text-red-700" onClick={() => setOpen(open === 'cancel' ? '' : 'cancel')}>Cancel order</button>
       )}
       {o.can_delete && <button className="btn-ghost text-red-700" onClick={remove}>Delete order</button>}
+      {!o.cancelled && o.tool_type !== 'foil_work' && can('prepress', 'coordinator') && (o.discarded
+        ? <button className="btn-ghost" onClick={() => run('discard', { discarded: false })}>Undo discard</button>
+        : <button className="btn-ghost" onClick={() => setOpen(open === 'discard' ? '' : 'discard')}>Discard</button>)}
       {open === 'received' && (
         <div className="flex w-full items-end justify-end gap-2">
           <div><label className="label">Received on</label>
             <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
           <button className="btn-primary" onClick={() => run('received', { received: true, received_date: date })}>Save</button>
+        </div>
+      )}
+      {open === 'discard' && (
+        <div className="flex w-full flex-wrap items-end justify-end gap-2">
+          <p className="w-full text-right text-sm text-slate-600">Discard means the die or block has been thrown away and can no longer be used.</p>
+          <div><label className="label">Discarded on</label>
+            <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
+          <div className="w-72"><label className="label">Reason (optional)</label>
+            <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} /></div>
+          <button className="btn-primary" onClick={() => run('discard', { discarded: true, date, reason })}>Confirm discard</button>
         </div>
       )}
       {open === 'cancel' && (
@@ -134,6 +147,12 @@ export default function OrderPage() {
       {o.cancelled && (
         <p className="rounded bg-red-50 p-2 text-sm text-red-800">
           Cancelled{o.cancelled_by_name ? ` by ${o.cancelled_by_name}` : ''}: {o.cancel_reason}
+        </p>
+      )}
+      {o.discarded && (
+        <p className="rounded bg-slate-700 p-2 text-sm text-white">
+          Discarded{o.discarded_date ? ` on ${ddmmyyyy(o.discarded_date)}` : ''}{o.discarded_by_name ? ` by ${o.discarded_by_name}` : ''}
+          {o.discard_reason ? `: ${o.discard_reason}` : ''}. This die or block can no longer be used; a repeat makes a new one.
         </p>
       )}
       <p className="card font-mono text-xs">{o.description}</p>
