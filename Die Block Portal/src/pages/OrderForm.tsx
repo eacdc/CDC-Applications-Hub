@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { get, inr, post, put, TOOL_LABEL, type SettingsDoc, type Vendor, href } from '../api'
+import { get, inr, post, put, TOOL_LABEL, TYPE_GROUPS, isPackaging, type SettingsDoc, type Vendor, href } from '../api'
+import OtherOrderForm from './OtherOrderForm'
 import { toolNumber } from './Register'
 import { ErpFinder, jobNumber } from '../erp'
 
@@ -296,11 +297,14 @@ export default function OrderForm() {
 
       {!editing && (
         <div className="card flex flex-wrap items-center gap-4">
-          <div className="flex gap-1">
-            {Object.entries(TOOL_LABEL).map(([k, v]) => (
-              <button key={k} className={toolType === k ? 'btn-primary' : 'btn-ghost'} onClick={() => switchType(k)}>{v}</button>
-            ))}
-          </div>
+          {TYPE_GROUPS.map(([group, types]) => (
+            <div key={group} className="flex flex-wrap items-center gap-1">
+              <span className="mr-1 text-xs uppercase text-slate-500">{group}</span>
+              {types.map((k) => (
+                <button key={k} className={toolType === k ? 'btn-primary' : 'btn-ghost'} onClick={() => switchType(k)}>{TOOL_LABEL[k]}</button>
+              ))}
+            </div>
+          ))}
           {isDie && (
             <div className="flex gap-1 border-l pl-4">
               <button className={mode === 'new' ? 'btn-primary' : 'btn-ghost'} onClick={() => { setMode('new'); setRepeatOf(null); setDescEdited(false); setF({ ...EMPTY, vendor_id: f.vendor_id, machine: f.machine, wood_size: f.wood_size, board: f.board }); setMain(null) }}>New die</button>
@@ -312,7 +316,10 @@ export default function OrderForm() {
 
       {mode === 'repeat' && !editing && repeatOf == null && <RepeatPicker onPick={pickRepeat} />}
 
-      {(mode === 'new' || repeatOf != null || editing) && (
+      {editing && !orig && !error && <p className="text-slate-500">Loading…</p>}
+      {!isPackaging(toolType) && (!editing || orig) && <OtherOrderForm key={toolType} toolType={toolType} id={id} orig={orig ?? undefined} />}
+
+      {isPackaging(toolType) && (!editing || orig) && (mode === 'new' || repeatOf != null || editing) && (
         <div className="grid gap-4 xl:grid-cols-[1fr_420px]">
           <div className="space-y-4">
             <div className="card grid grid-cols-2 gap-3 md:grid-cols-4">

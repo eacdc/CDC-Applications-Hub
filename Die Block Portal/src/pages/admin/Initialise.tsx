@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { get, post, TOOL_LABEL, type Vendor, href } from '../../api'
 
-type Tab = { tool_type: string; tab: string; rows_read: number; will_import: number; warnings: number; rejected: number; next_number: number }
+type Tab = { tool_type: string; tab: string; rows_read: number; will_import: number; warnings: number; rejected: number; skipped: number; next_number: number | null }
 type VendorRow = { raw: string; count: number; combined: boolean; vendor_id: string | null; vendor_name: string | null; proposed: string }
 type Issue = { tool_type: string; row: number; severity: string; reason: string; order_code: string | null }
-type Report = { file_id: string; tabs: Tab[]; vendors: VendorRow[]; issues_sample: Issue[]; issues_total: number; already_imported: number }
+type Report = { file_id: string; register: string; tabs: Tab[]; vendors: VendorRow[]; issues_sample: Issue[]; issues_total: number; already_imported: number }
 type Result = {
   orders: number; skipped_portal_orders: number; billed: number; open_unbilled: number; closed_legacy: number
   invoices: number; vendors_created: number; next_numbers: Record<string, number>
@@ -49,7 +49,10 @@ function ErpLinkAll() {
   )
 }
 
-/** Admin-only: import the Google Sheet register once, on go-live day. */
+/** The counter's name as shown: 'foil_work:26-27' -> 'Foil job work 26-27'. */
+const counterLabel = (k: string) => { const [t, fy] = k.split(':'); return `${TOOL_LABEL[t] ?? t}${fy ? ` ${fy}` : ''}` }
+
+/** Admin-only: import a Google Sheet register (again, to pick up rows added in the sheet). */
 export default function Initialise() {
   const vendors = useQuery({ queryKey: ['vendors'], queryFn: () => get<Vendor[]>('/api/vendors') })
   const [file, setFile] = useState<File | null>(null)
@@ -94,10 +97,12 @@ export default function Initialise() {
   return (
     <div className="space-y-4">
       <ErpLinkAll />
-      <h1 className="text-lg font-semibold">Initialise: import the register</h1>
+      <h1 className="text-lg font-semibold">Initialise: import a register</h1>
       <p className="text-slate-600">
-        Upload <i>Die Block Register - Packaging.xlsx</i> exported from Google Sheets. Only the DIE ORDER DATA, EMBOSS
-        BLOCK ORDER and FOIL BLOCK ORDER DATA tabs are read. Nothing is written until you confirm the import.
+        Upload one of the Google Sheets registers as .xlsx: <i>Die Block Register - Packaging</i>, <i>Die Block Register -
+        Commercial</i>, the <i>Kongsberg Cutting Register</i> (only the films bought from outside are read; the in-house
+        drawings are skipped) or the <i>Foil Order System</i>. The workbook is recognised by its tabs. Nothing is written
+        until you confirm the import; importing a register again updates its orders and adds the new rows.
       </p>
 
       <div className="card flex flex-wrap items-center gap-3">
@@ -116,11 +121,11 @@ export default function Initialise() {
             </p>
           )}
           <div className="card">
-            <h2 className="mb-2 font-semibold">Dry run</h2>
+            <h2 className="mb-2 font-semibold">Dry run: {report.register}</h2>
             <table className="tbl">
               <thead>
                 <tr><th>Tab</th><th className="text-right">Rows read</th><th className="text-right">Will import</th>
-                  <th className="text-right">With warnings</th><th className="text-right">Rejected</th><th className="text-right">Next number</th></tr>
+                  <th className="text-right">With warnings</th><th className="text-right">Rejected</th><th className="text-right">Skipped</th><th className="text-right">Next number</th></tr>
               </thead>
               <tbody>
                 {report.tabs.map((t) => (
@@ -130,7 +135,8 @@ export default function Initialise() {
                     <td className="text-right">{t.will_import.toLocaleString('en-IN')}</td>
                     <td className="text-right">{t.warnings}</td>
                     <td className="text-right">{t.rejected}</td>
-                    <td className="text-right font-semibold">{t.next_number}</td>
+                    <td className="text-right">{t.skipped ? t.skipped.toLocaleString('en-IN') : ''}</td>
+                    <td className="text-right font-semibold">{t.next_number ?? 'per year'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -205,7 +211,7 @@ export default function Initialise() {
             <li>{result.invoices.toLocaleString('en-IN')} invoices created from the register</li>
             <li>{result.vendors_created} new vendors created</li>
             {result.skipped_portal_orders > 0 && <li>{result.skipped_portal_orders} rows skipped: already entered in the portal</li>}
-            <li>Next numbers: {Object.entries(result.next_numbers).map(([t, n]) => `${TOOL_LABEL[t]} ${n}`).join(' · ')}</li>
+            <li>Next numbers: {Object.entries(result.next_numbers).map(([t, n]) => `${counterLabel(t)}: ${n}`).join(' · ')}</li>
           </ul>
         </div>
       )}

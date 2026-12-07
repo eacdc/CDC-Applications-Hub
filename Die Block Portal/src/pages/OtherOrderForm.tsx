@@ -1,0 +1,239 @@
+import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { get, inr, post, put, TOOL_LABEL, type SettingsDoc, type Vendor } from '../api'
+import { ErpFinder } from '../erp'
+
+type Estimate = { available: boolean; total: number | null; warnings: string[]; lines: { label: string; qty: number; unit: string; rate: number; amount: number }[] }
+
+const localToday = () => new Date().toLocaleDateString('en-CA')
+const num = (v: string) => (v.trim() === '' ? null : Number(v))
+const str = (v: unknown) => (v == null ? '' : String(v))
+
+const EMPTY = {
+  plant: 'kolkata', order_date: localToday(), plan_date: '', vendor_id: '', job_code: '', client: '', description: '', remarks: '',
+  requested_by: '', sq_inch: '', sales_person: '', foil_type: 'Gloss', foil_colour: 'Gold', foil_description: '',
+  quantity: '', ups: '1', rate: '', delivery_date: '',
+}
+type Form = typeof EMPTY
+
+function fromOrder(o: any): Form {
+  const s = o.spec ?? {}
+  return {
+    ...EMPTY, plant: o.plant ?? 'kolkata', order_date: o.order_date ?? localToday(), plan_date: o.plan_date ?? '', vendor_id: o.vendor_id ?? '',
+    job_code: o.job_code ?? '', client: o.client ?? '', description: o.description ?? '', remarks: o.remarks ?? '',
+    requested_by: s.requested_by ?? '', sq_inch: str(s.sq_inch), sales_person: s.sales_person ?? '', foil_type: s.foil_type ?? '',
+    foil_colour: s.foil_colour ?? '', foil_description: s.foil_description ?? '', quantity: str(s.quantity), ups: str(o.ups ?? 1),
+    rate: str(s.rate), delivery_date: s.delivery_date ?? '',
+  }
+}
+
+/**
+ * The order form for commercial dies and blocks, positive films (priced per
+ * square inch, no PDF to measure) and foil job work (a PO at an agreed rate
+ * per impression, numbered per financial year).
+ */
+export default function OtherOrderForm({ toolType, id, orig }: { toolType: string; id?: string; orig?: any }) {
+  const nav = useNavigate()
+  const qc = useQueryClient()
+  const editing = !!id
+  const isFoil = toolType === 'foil_work'
+  const [f, setF] = useState<Form>(EMPTY)
+  const [no, setNo] = useState('')
+  const [numberEdited, setNumberEdited] = useState(false)
+  const [extras, setExtras] = useState<{ file_id: string; name: string }[]>([])
+  const [est, setEst] = useState<Estimate | null>(null)
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const set = (patch: Partial<Form>) => setF((x) => ({ ...x, ...patch }))
+
+  const vendors = useQuery({ queryKey: ['vendors'], queryFn: () => get<Vendor[]>('/api/vendors') })
+  const settings = useQuery({ queryKey: ['settings'], queryFn: () => get<SettingsDoc>('/api/settings') })
+  const lists = settings.data?.lists ?? {}
+  const choices = (vendors.data ?? []).filter((v) => v.active && v.tool_types.includes(toolType))
+
+  useEffect(() => {
+    if (!orig) return
+    setF(fromOrder(orig))
+    setNo(orig.po_no ?? String(orig.tool_no ?? ''))
+    setExtras((orig.files?.extra ?? []).map((x: string) => ({ file_id: x, name: orig.file_info?.[x]?.name ?? 'file' })))
+  }, [orig])
+
+  // the number a new order would get (foil job work: per financial year of the order date)
+  useEffect(() => {
+    if (editing) return
+    get<{ tool_no: number; po_no?: string }>(`/api/orders/next-number?tool_type=${toolType}&date=${f.order_date || localToday()}`)
+      .then((r) => { setNo(r.po_no ?? String(r.tool_no)); setNumberEdited(false) }).catch(() => {})
+  }, [toolType, editing, f.order_date])
+
+  useEffect(() => {
+    if (editing || f.vendor_id || !choices.length) return
+    set({ vendor_id: (choices.find((v) => v.rate_cards.includes(toolType)) ?? choices[0]).id })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [choices.length, toolType])
+
+  // tentative value: square inches x the vendor's rate card; foil job work: quantity x ups x rate
+  const foilAmount = isFoil && num(f.quantity) && num(f.rate) ? Math.round(num(f.quantity)! * (num(f.ups) || 1) * num(f.rate)! * 100) / 100 : null
+  useEffect(() => {
+    if (isFoil || !f.vendor_id || num(f.sq_inch) == null) return setEst(null)
+    const t = setTimeout(() => {
+      post<Estimate>('/api/measure/estimate', { vendor_id: f.vendor_id, tool_type: toolType, on: f.order_date, figures: { sq_inch: num(f.sq_inch) } })
+        .then(setEst).catch(() => setEst(null))
+    }, 250)
+    return () => clearTimeout(t)
+  }, [isFoil, f.vendor_id, f.sq_inch, f.order_date, toolType])
+
+  async function uploadExtra(file: File) {
+    setBusy('Uploading…')
+    try {
+      const fd = new FormData()
+      fd.append('file', file)
+      const r = await post<{ file_id: string; name: string }>('/api/files', fd)
+      setExtras((x) => [...x, r])
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function save() {
+    setError('')
+    const body = {
+      tool_type: toolType, tool_no: isFoil ? null : num(no), number_edited: !isFoil && numberEdited,
+      plant: f.plant, order_date: f.order_date, vendor_id: f.vendor_id, plan_date: (isFoil ? f.delivery_date : f.plan_date) || null,
+      remarks: f.remarks, mis_numbers: [], job_code: f.job_code, client: f.client, product: null,
+      ups: isFoil ? num(f.ups) : null, description: f.description,
+      spec: isFoil
+        ? { sales_person: f.sales_person, foil_type: f.foil_type, foil_colour: f.foil_colour, foil_description: f.foil_description,
+            quantity: f.quantity, rate: f.rate, delivery_date: f.delivery_date || null }
+        : { requested_by: f.requested_by, sq_inch: f.sq_inch },
+      main_pdf: null, extra_files: extras.map((x) => x.file_id), figures: {},
+    }
+    setBusy('Saving…')
+    try {
+      const o = editing ? await put<any>(`/api/orders/${id}`, body) : await post<any>('/api/orders', body)
+      qc.invalidateQueries({ queryKey: ['orders'] })
+      qc.invalidateQueries({ queryKey: ['order', o.id] })
+      nav(`/orders/${o.id}`)
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const missing = [
+    !f.vendor_id && 'vendor', !f.order_date && 'order date', f.description.trim().length < 3 && (isFoil ? 'job name' : 'description'),
+    isFoil && !num(f.quantity) && 'quantity', isFoil && !num(f.rate) && 'rate',
+  ].filter(Boolean) as string[]
+
+  const txt = (key: keyof Form, label: string, props: Record<string, unknown> = {}) => (
+    <div>
+      <label className="label">{label}</label>
+      <input className="input" value={f[key]} onChange={(e) => set({ [key]: e.target.value } as Partial<Form>)} {...props} />
+    </div>
+  )
+
+  return (
+    <div className="grid gap-4 xl:grid-cols-[1fr_420px]">
+      <div className="space-y-4">
+        <div className="card grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div>
+            <label className="label">{isFoil ? 'PO number' : 'Order number'}</label>
+            {isFoil || editing ? <div className="py-1.5 font-semibold">{no}</div> : (
+              <input className="input font-semibold" value={no} inputMode="numeric"
+                onChange={(e) => { setNo(e.target.value.replace(/\D/g, '')); setNumberEdited(true) }} />
+            )}
+            {isFoil && !editing && <p className="text-xs text-slate-500">Given when saved</p>}
+            {numberEdited && !editing && <p className="text-xs text-amber-700">Typed by hand; must not be in use</p>}
+          </div>
+          <div>
+            <label className="label">Plant</label>
+            <select className="input" value={f.plant} onChange={(e) => set({ plant: e.target.value })}>
+              {[...new Set([...(lists.plant ?? ['kolkata']), f.plant])].map((x) => <option key={x}>{x}</option>)}
+            </select>
+          </div>
+          {txt('order_date', 'Order date', { type: 'date' })}
+          {isFoil ? txt('delivery_date', 'Delivery date', { type: 'date' }) : txt('plan_date', 'Plan date', { type: 'date' })}
+          <div className="col-span-2">
+            <label className="label">Vendor</label>
+            <select className="input" value={f.vendor_id} onChange={(e) => set({ vendor_id: e.target.value })}>
+              <option value="">—</option>
+              {choices.map((v) => <option key={v.id} value={v.id}>{v.name}{isFoil || v.rate_cards.includes(toolType) ? '' : ' (no rate card)'}</option>)}
+            </select>
+            {!choices.length && <p className="text-xs text-amber-700">No vendor supplies {TOOL_LABEL[toolType]}: tick it on the vendor (Vendors page).</p>}
+          </div>
+          {txt('job_code', 'Job number', { placeholder: isFoil ? 'J01234_26_27' : 'J01234' })}
+          {txt('client', 'Client')}
+          <ErpFinder plant={f.plant} date={f.order_date} code={f.job_code} mis="" onPick={(j) => set({
+            job_code: j.job_no, client: j.client ?? f.client, description: f.description || (j.job_name ?? ''),
+          })} />
+          <div className="col-span-2 md:col-span-4">
+            {txt('description', isFoil ? 'Job name (on the PO)' : 'Description (on the PO and in the register)')}
+          </div>
+          {!isFoil && <>
+            {txt('requested_by', 'Requested by')}
+            {txt('sq_inch', 'Area (sq inch)', { inputMode: 'decimal', placeholder: 'if known' })}
+          </>}
+        </div>
+
+        {isFoil && (
+          <div className="card grid grid-cols-2 gap-3 md:grid-cols-4">
+            {txt('sales_person', 'Sales person')}
+            {txt('foil_type', 'Foil type', { list: 'foil-types' })}
+            {txt('foil_colour', 'Foil colour', { list: 'foil-colours' })}
+            {txt('foil_description', 'Foil description')}
+            {txt('quantity', 'Quantity', { inputMode: 'numeric' })}
+            {txt('ups', 'Ups', { inputMode: 'numeric' })}
+            {txt('rate', 'Rate per impression (₹)', { inputMode: 'decimal' })}
+            <div><label className="label">Amount</label><div className="py-1.5 font-semibold">{inr(foilAmount)}</div></div>
+            <datalist id="foil-types">{['Gloss', 'Matt', 'Emboss', 'Holographic', 'Pigment'].map((x) => <option key={x} value={x} />)}</datalist>
+            <datalist id="foil-colours">{['Gold', 'Silver', 'Copper', 'Rose Gold', 'Black', 'Red', 'Blue'].map((x) => <option key={x} value={x} />)}</datalist>
+            <p className="col-span-full text-xs text-slate-500">Amount = quantity × ups × rate. The PO shows the rate; the bill is checked against this amount.</p>
+          </div>
+        )}
+
+        <div className="card">{txt('remarks', 'Remarks')}</div>
+      </div>
+
+      <div className="space-y-4">
+        <div className="card space-y-2">
+          <h2 className="font-semibold">Files (optional)</h2>
+          <input type="file" disabled={!!busy} onChange={(e) => { if (e.target.files?.[0]) uploadExtra(e.target.files[0]); e.target.value = '' }} />
+          {extras.map((x) => (
+            <div key={x.file_id} className="flex items-center gap-2 text-xs">
+              {x.name}
+              <button className="text-red-600 hover:underline" onClick={() => setExtras(extras.filter((y) => y.file_id !== x.file_id))}>remove</button>
+            </div>
+          ))}
+        </div>
+
+        {!isFoil && (
+          <div className="card space-y-1">
+            <h2 className="font-semibold">Tentative value</h2>
+            {!est && <p className="text-sm text-slate-500">Shown once the area and a vendor with a rate card are given.</p>}
+            {est && (est.available ? (
+              <table className="tbl"><tbody>
+                {est.lines.map((l) => (
+                  <tr key={l.label}><td>{l.label}<div className="text-xs text-slate-500">{l.qty} {l.unit} × {inr(l.rate)}</div></td>
+                    <td className="text-right">{inr(l.amount)}</td></tr>
+                ))}
+                <tr className="font-semibold"><td>Total before GST</td><td className="text-right">{inr(est.total)}</td></tr>
+              </tbody></table>
+            ) : <p className="text-sm text-red-600">No tentative value</p>)}
+            {est?.warnings.map((w) => <p key={w} className="rounded bg-amber-50 p-2 text-xs text-amber-800">{w}</p>)}
+          </div>
+        )}
+
+        <div className="card space-y-2">
+          {missing.length > 0 && <p className="text-sm text-slate-500">Still needed: {missing.join(', ')}</p>}
+          {error && <p className="rounded bg-red-50 p-2 text-sm text-red-700">{error}</p>}
+          <button className="btn-primary w-full" disabled={!!busy || missing.length > 0} onClick={save}>
+            {busy || (editing ? 'Save changes' : 'Save order')}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}

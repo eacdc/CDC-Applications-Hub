@@ -15,6 +15,8 @@ const SPEC_LABEL: Record<string, string> = {
   board: 'Board', machine: 'Machine', pertinax: 'Pertinax', nick: 'Nick', wood_size: 'Wood size', emboss: 'Emboss',
   attached: 'Attached', metal: 'Metal', thickness: 'Thickness', pieces: 'Pieces',
   width_cm: 'Width (cm)', height_cm: 'Height (cm)',
+  requested_by: 'Requested by', sq_inch: 'Area (sq inch)', sales_person: 'Sales person', foil_type: 'Foil type',
+  foil_colour: 'Foil colour', foil_description: 'Foil description', quantity: 'Quantity', rate: 'Rate per impression',
 }
 const FIG_LABEL: Record<string, string> = {
   total_in: 'Total rule (in)', perforation_in: 'Perforation (in)', width_cm: 'Width (cm)', height_cm: 'Height (cm)', pieces: 'Pieces',
@@ -86,15 +88,17 @@ export default function OrderPage() {
 
   const facts: [string, React.ReactNode][] = [
     ['Order code', <span className="font-mono">{o.order_code}</span>],
+    ['PO number', o.po_no],
     ['Tool type', TOOL_LABEL[o.tool_type]],
     ['Plant', o.plant],
     ['Order date', ddmmyyyy(o.order_date)],
     ['Vendor', o.vendor_name],
     ['MIS numbers', (o.mis_numbers ?? []).join(', ')],
     ['Job code', o.job_code],
+    ['Client', o.client],
     ['Ups', `${o.ups ?? o.ups_text ?? ''}${o.ups_mixed ? ' (mixed)' : ''}`],
     ['Job dimension', o.dimension_mm ? [o.dimension_mm.l, o.dimension_mm.b, o.dimension_mm.h].filter((x) => x != null).join(' × ') + ' mm' : o.dimension_text],
-    ...Object.entries(o.spec ?? {}).filter(([, v]) => v).map(([k, v]) => [SPEC_LABEL[k] ?? k, String(v)] as [string, string]),
+    ...Object.entries(o.spec ?? {}).filter(([, v]) => v).map(([k, v]) => [SPEC_LABEL[k] ?? k, k.endsWith('_date') ? ddmmyyyy(String(v)) : String(v)] as [string, string]),
     ['Plan date', ddmmyyyy(o.plan_date)],
     ['Remarks', o.remarks],
     ['Received', o.received ? `Yes${o.received_date ? `, ${ddmmyyyy(o.received_date)}` : ''}` : 'No'],
@@ -146,7 +150,7 @@ export default function OrderPage() {
                 {(o.estimate.warnings ?? []).map((w: string) => <tr key={w}><td colSpan={2} className="text-xs text-amber-700">{w}</td></tr>)}
               </> : (
                 <tr><td className="w-40 text-slate-500">Tentative</td>
-                  <td className="text-slate-500">{o.legacy ? 'No estimate (no PDF measured)' : (o.estimate?.warnings ?? []).join(' ') || 'No estimate'}</td></tr>
+                  <td className="text-slate-500">{o.legacy ? 'No estimate (no size or amount in the register)' : (o.estimate?.warnings ?? []).join(' ') || 'No estimate'}</td></tr>
               )}
               {o.legacy_invoice && <>
                 <tr><td className="text-slate-500">Invoice</td><td>{o.legacy_invoice.no}{o.legacy_invoice.date ? `, ${ddmmyyyy(o.legacy_invoice.date)}` : ''}</td></tr>

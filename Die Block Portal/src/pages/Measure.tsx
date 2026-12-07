@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { get, inr, post, TOOL_LABEL, type SettingsDoc, type Vendor, href } from '../api'
+import { get, inr, post, PACKAGING_LABEL, type SettingsDoc, type Vendor, href } from '../api'
 
 type Measurement = Record<string, number | string | null | string[]> & { method: string; warnings: string[] }
 type Estimate = {
@@ -76,7 +76,7 @@ export default function MeasurePage() {
         <div>
           <label className="label">Tool type</label>
           <select className="input" value={toolType} onChange={(e) => setToolType(e.target.value)}>
-            {Object.entries(TOOL_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            {Object.entries(PACKAGING_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </div>
         <div>
