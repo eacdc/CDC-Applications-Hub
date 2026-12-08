@@ -143,7 +143,7 @@ export default function BillPage() {
         </div>
 
         <div className="space-y-4">
-          <div className="card grid grid-cols-2 gap-3 md:grid-cols-3">
+          <div className="card grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
             <div><label className="label">Invoice number</label>
               <input className="input" disabled={!editable} value={f.invoice_no} onChange={(e) => setF({ ...f, invoice_no: e.target.value })} /></div>
             <div><label className="label">Invoice date</label>
@@ -172,7 +172,30 @@ export default function BillPage() {
                     {opts.map((oid) => <option key={oid} value={oid}>{orderLabel(oid)}</option>)}
                   </select>
                 </div>
-                <table className="tbl text-xs">
+                {/* on a phone: each item on its own, the name above its figures */}
+                <div className="space-y-2 sm:hidden">
+                  {l.items.map((it, k) => (
+                    <div key={k} className="space-y-1 rounded border border-slate-200 p-2">
+                      <div className="flex gap-2">
+                        <input className="input" placeholder="Item" disabled={!editable} value={it.label} onChange={(e) => setItem(i, k, { label: e.target.value })} />
+                        {editable && <button className="px-2 text-red-600" onClick={() => setLine(i, { items: l.items.filter((_, j) => j !== k) })}>×</button>}
+                      </div>
+                      <div className="grid grid-cols-4 gap-1">
+                        {([['Qty', 'qty'], ['Unit', 'unit'], ['Rate', 'rate'], ['Amount', 'amount']] as const).map(([lab, key]) => (
+                          <div key={key}><label className="label">{lab}</label>
+                            <input className={`input px-1 ${key === 'amount' ? 'text-right' : ''}`} disabled={!editable} value={s(it[key])}
+                              onChange={(e) => setItem(i, k, { [key]: key === 'unit' ? e.target.value || null : n(e.target.value) })} /></div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                  <div className="flex items-end gap-2">
+                    {editable && <button className="text-brand-600 hover:underline" onClick={() => setLine(i, { items: [...l.items, { label: '', qty: null, unit: null, rate: null, amount: null, size_cm: null }] })}>+ item</button>}
+                    <div className="ml-auto w-36"><label className="label">Line total</label>
+                      <input className="input text-right font-semibold" disabled={!editable} value={s(l.line_total)} onChange={(e) => setLine(i, { line_total: n(e.target.value) })} /></div>
+                  </div>
+                </div>
+                <table className="tbl hidden text-xs sm:table">
                   <thead><tr><th>Item</th><th>Qty</th><th>Unit</th><th>Rate</th><th className="text-right">Amount</th>{editable && <th></th>}</tr></thead>
                   <tbody>
                     {l.items.map((it, k) => (

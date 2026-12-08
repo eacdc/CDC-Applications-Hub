@@ -52,6 +52,8 @@ export default function Register() {
   const [f, setF] = useState({ tool_type: '', vendor_id: '', date_from: '', date_to: '', received: '', billed: '', legacy: '', discarded: '' })
   const [page, setPage] = useState(1)
   const [showDim, setShowDim] = useState(false)
+  const [showFilters, setShowFilters] = useState(false)
+  const filtersOn = Object.values(f).filter(Boolean).length
   const dq = useDebounced(q)
 
   const params = useMemo(() => {
@@ -81,13 +83,13 @@ export default function Register() {
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2 sm:gap-3">
         <h1 className="text-lg font-semibold">Register</h1>
         {can('prepress') && <Link to="/orders/new" className="btn-primary">New order</Link>}
         <button className="btn-ghost ml-auto" onClick={() => setShowDim(!showDim)}>
           {showDim ? 'Hide dimension search' : 'Dimension search'}
         </button>
-        <a className="btn-ghost" href={href(`/api/orders/export.xlsx?${params}`)}>Export to Excel</a>
+        <a className="btn-ghost hidden sm:inline-flex" href={href(`/api/orders/export.xlsx?${params}`)}>Export to Excel</a>
       </div>
 
       {showDim && <DimensionSearch />}
@@ -96,8 +98,12 @@ export default function Register() {
         <div className="col-span-2">
           <label className="label">Search</label>
           <input className="input" placeholder="Die no, MIS no, job code, client, any word…" value={q}
-            onChange={(e) => setQ(e.target.value)} autoFocus />
+            onChange={(e) => setQ(e.target.value)} />
         </div>
+        <button className="btn-ghost col-span-2 justify-center md:hidden" onClick={() => setShowFilters(!showFilters)}>
+          {showFilters ? 'Hide filters' : `Filters${filtersOn ? ` (${filtersOn} on)` : ''}`}
+        </button>
+        <div className={`${showFilters ? 'contents' : 'hidden'} md:contents`}>
         {sel('tool_type', Object.entries(TOOL_LABEL), 'Tool type')}
         {sel('vendor_id', (vendors.data ?? []).map((v) => [v.id, v.name]), 'Vendor')}
         <div><label className="label">From</label>
@@ -108,9 +114,32 @@ export default function Register() {
         {sel('billed', [['true', 'Billed'], ['false', 'Not billed']], 'Billed')}
         {sel('legacy', [['true', 'From the sheet'], ['false', 'Entered in portal']], 'Source')}
         {sel('discarded', [['false', 'In use'], ['true', 'Discarded']], 'Discarded')}
+        </div>
       </div>
 
-      <div className="card overflow-x-auto p-0">
+      {/* on a phone: one card per order */}
+      <div className={`space-y-2 md:hidden ${data.isPlaceholderData ? 'opacity-60' : ''}`}>
+        {data.data?.rows.map((r) => (
+          <Link key={r.id} to={`/orders/${r.id}`} className={`card block p-3 ${r.cancelled ? 'text-slate-400 line-through' : ''}`}>
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-brand-600">{toolNumber(r)}</span>
+              <span className="text-xs text-slate-500">{TOOL_LABEL[r.tool_type]}</span>
+              <span className="ml-auto"><StatusBadge status={r.status} /></span>
+            </div>
+            <div className="mt-1 line-clamp-2 break-words text-xs">{r.description}</div>
+            <div className="mt-1 flex flex-wrap gap-x-3 text-xs text-slate-500">
+              <span>{ddmmyyyy(r.order_date)}</span>
+              {r.vendor_name && <span>{r.vendor_name}</span>}
+              {dim(r.dimension_mm) && <span>{dim(r.dimension_mm)}</span>}
+              {(r.ups ?? r.ups_text) && <span>{r.ups != null ? `${r.ups} ups` : r.ups_text}</span>}
+              {r.invoice_line_value != null && <span>billed {inr(r.invoice_line_value)}</span>}
+            </div>
+          </Link>
+        ))}
+        {data.data?.rows.length === 0 && <p className="card text-center text-slate-500">No orders match.</p>}
+      </div>
+
+      <div className="card hidden overflow-x-auto p-0 sm:p-0 md:block">
         <table className="tbl">
           <thead>
             <tr>
@@ -142,7 +171,7 @@ export default function Register() {
           </tbody>
         </table>
       </div>
-      <div className="flex items-center gap-3 text-slate-600">
+      <div className="flex flex-wrap items-center gap-2 text-slate-600 sm:gap-3">
         <span>{data.data?.total.toLocaleString('en-IN') ?? '…'} orders</span>
         <button className="btn-ghost ml-auto" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
         <span>Page {page} of {pages}</span>

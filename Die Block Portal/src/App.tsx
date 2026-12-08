@@ -1,4 +1,5 @@
-import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useAuth } from './auth'
 import Login from './pages/Login'
 import Register from './pages/Register'
@@ -20,14 +21,23 @@ const link = ({ isActive }: { isActive: boolean }) =>
 
 export default function App() {
   const { user, loading, logout, can } = useAuth()
+  const [menu, setMenu] = useState(false)
+  const loc = useLocation()
+  useEffect(() => setMenu(false), [loc.pathname]) // a phone's menu closes once a page is picked
   if (loading) return <div className="p-8 text-slate-500">Loading…</div>
   if (!user) return <Login />
 
   return (
     <div className="min-h-screen">
       <header className="bg-brand-700 text-white">
-        <div className="mx-auto flex max-w-[1600px] items-center gap-2 px-4 py-2">
-          <span className="mr-4 font-semibold">Die &amp; Block Purchase Portal</span>
+        <div className="mx-auto flex max-w-[1600px] items-center gap-2 px-3 py-2 md:hidden">
+          <span className="font-semibold">Die &amp; Block Portal</span>
+          <button className="ml-auto rounded px-3 py-1.5 text-lg leading-none hover:bg-white/15" aria-label="Menu" onClick={() => setMenu(!menu)}>
+            {menu ? '✕' : '☰'}
+          </button>
+        </div>
+        <div className={`${menu ? 'flex' : 'hidden'} mx-auto max-w-[1600px] flex-col gap-1 px-3 pb-3 md:flex md:flex-row md:flex-wrap md:items-center md:gap-2 md:px-4 md:py-2`}>
+          <span className="mr-4 hidden font-semibold md:inline">Die &amp; Block Purchase Portal</span>
           <NavLink to="/" end className={link}>Register</NavLink>
           {can('prepress') && <NavLink to="/orders/new" className={link}>New order</NavLink>}
           {can('prepress') && <NavLink to="/measure" className={link}>Measure PDF</NavLink>}
@@ -43,15 +53,15 @@ export default function App() {
               <NavLink to="/admin/initialise" className={link}>Initialise</NavLink>
             </>
           )}
-          <span className="ml-auto text-blue-100">
-            {user.name} · {user.roles.join(', ')}
+          <span className="mt-2 border-t border-white/20 pt-2 text-blue-100 md:mt-0 md:ml-auto md:border-0 md:pt-0">
+            {user.name} · {user.roles.join(', ') || 'view only'}
           </span>
-          <button className="rounded px-2 py-1 text-blue-100 hover:text-white" onClick={logout}>
+          <button className="self-start rounded px-2.5 py-1.5 text-blue-100 hover:text-white" onClick={logout}>
             Sign out
           </button>
         </div>
       </header>
-      <main className="mx-auto max-w-[1600px] px-4 py-5">
+      <main className="mx-auto max-w-[1600px] px-3 py-4 sm:px-4 sm:py-5">
         <Routes>
           <Route path="/" element={<Register />} />
           <Route path="/measure" element={<MeasurePage />} />

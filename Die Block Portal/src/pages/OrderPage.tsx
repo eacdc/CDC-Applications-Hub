@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ddmmyyyy, del, get, inr, post, TOOL_LABEL, href } from '../api'
+import { ddmmyyyy, del, get, inr, post, TOOL_LABEL, REPEAT_TYPES, href } from '../api'
 import { useAuth } from '../auth'
 import { StatusBadge, toolNumber } from './Register'
 import PoCard from './PoCard'
@@ -58,10 +58,10 @@ function Actions({ o }: { o: Order }) {
   }
 
   return (
-    <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+    <div className="flex w-full flex-wrap items-center gap-2 md:ml-auto md:w-auto md:justify-end">
       {!locked && can('prepress') && <Link className="btn-ghost" to={`/orders/${o.id}/edit`}>Edit</Link>}
-      {o.tool_type === 'die' && o.tool_no != null && can('prepress') && (
-        <Link className="btn-ghost" to={`/orders/new?tool_type=die&repeat_of=${o.id}`}>Repeat this die</Link>
+      {REPEAT_TYPES.includes(o.tool_type) && o.tool_no != null && can('prepress') && (
+        <Link className="btn-ghost" to={`/orders/new?tool_type=${o.tool_type}&repeat_of=${o.id}`}>Repeat this {o.tool_type.endsWith('die') ? 'die' : 'block'}</Link>
       )}
       {!locked && can('prepress', 'coordinator') && (o.received
         ? <button className="btn-ghost" onClick={() => run('received', { received: false })}>Undo received</button>
@@ -74,31 +74,31 @@ function Actions({ o }: { o: Order }) {
         ? <button className="btn-ghost" onClick={() => run('discard', { discarded: false })}>Undo discard</button>
         : <button className="btn-ghost" onClick={() => setOpen(open === 'discard' ? '' : 'discard')}>Discard</button>)}
       {open === 'received' && (
-        <div className="flex w-full items-end justify-end gap-2">
+        <div className="flex w-full flex-wrap items-end gap-2 md:justify-end">
           <div><label className="label">Received on</label>
             <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
           <button className="btn-primary" onClick={() => run('received', { received: true, received_date: date })}>Save</button>
         </div>
       )}
       {open === 'discard' && (
-        <div className="flex w-full flex-wrap items-end justify-end gap-2">
-          <p className="w-full text-right text-sm text-slate-600">Discard means the die or block has been thrown away and can no longer be used.</p>
+        <div className="flex w-full flex-wrap items-end gap-2 md:justify-end">
+          <p className="w-full text-sm text-slate-600 md:text-right">Discard means the die or block has been thrown away and can no longer be used.</p>
           <div><label className="label">Discarded on</label>
             <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
-          <div className="w-72"><label className="label">Reason (optional)</label>
+          <div className="w-full sm:w-72"><label className="label">Reason (optional)</label>
             <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} /></div>
           <button className="btn-primary" onClick={() => run('discard', { discarded: true, date, reason })}>Confirm discard</button>
         </div>
       )}
       {open === 'cancel' && (
-        <div className="flex w-full items-end justify-end gap-2">
-          <div className="w-96"><label className="label">Reason for cancelling (kept on the order)</label>
+        <div className="flex w-full flex-wrap items-end gap-2 md:justify-end">
+          <div className="w-full sm:w-96"><label className="label">Reason for cancelling (kept on the order)</label>
             <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} /></div>
           <button className="btn-primary" disabled={reason.trim().length < 3}
             onClick={() => run('cancel', { reason })}>Confirm cancel</button>
         </div>
       )}
-      {error && <p className="w-full text-right text-sm text-red-600">{error}</p>}
+      {error && <p className="w-full text-sm text-red-600 md:text-right">{error}</p>}
     </div>
   )
 }
@@ -137,7 +137,7 @@ export default function OrderPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-baseline gap-3">
+      <div className="flex flex-wrap items-baseline gap-2 sm:gap-3">
         <Link to="/" className="text-brand-600 hover:underline">← Register</Link>
         <h1 className="text-lg font-semibold">{TOOL_LABEL[o.tool_type]} {toolNumber(o)}</h1>
         <StatusBadge status={o.status} />
@@ -164,7 +164,7 @@ export default function OrderPage() {
         <div className="card">
           <h2 className="mb-2 font-semibold">Order</h2>
           <table className="tbl"><tbody>
-            {facts.filter(([, v]) => v !== '' && v != null).map(([k, v]) => <tr key={k}><td className="w-40 text-slate-500">{k}</td><td>{v}</td></tr>)}
+            {facts.filter(([, v]) => v !== '' && v != null).map(([k, v]) => <tr key={k}><td className="w-28 text-slate-500 sm:w-40">{k}</td><td>{v}</td></tr>)}
           </tbody></table>
         </div>
 
@@ -182,7 +182,7 @@ export default function OrderPage() {
                 <tr className="font-semibold"><td>Tentative (before GST)</td><td className="text-right">{inr(o.estimate.total)}</td></tr>
                 {(o.estimate.warnings ?? []).map((w: string) => <tr key={w}><td colSpan={2} className="text-xs text-amber-700">{w}</td></tr>)}
               </> : (
-                <tr><td className="w-40 text-slate-500">Tentative</td>
+                <tr><td className="w-28 text-slate-500 sm:w-40">Tentative</td>
                   <td className="text-slate-500">{o.legacy ? 'No estimate (no size or amount in the register)' : (o.estimate?.warnings ?? []).join(' ') || 'No estimate'}</td></tr>
               )}
               {o.legacy_invoice && <>
@@ -261,7 +261,7 @@ export default function OrderPage() {
             <div className="card">
               <h2 className="mb-2 font-semibold">As written in the sheet</h2>
               <table className="tbl"><tbody>
-                <tr><td className="w-40 text-slate-500">Row</td><td>{o.legacy_data.row}</td></tr>
+                <tr><td className="w-28 text-slate-500 sm:w-40">Row</td><td>{o.legacy_data.row}</td></tr>
                 {o.number_text && <tr><td className="text-slate-500">Number cell</td><td>{o.number_text}</td></tr>}
                 {o.legacy_data.remarks && <tr><td className="text-slate-500">Remarks</td><td>{o.legacy_data.remarks}</td></tr>}
                 {o.legacy_data.sheet_tentative && <tr><td className="text-slate-500">Sheet tentative</td><td>{o.legacy_data.sheet_tentative}</td></tr>}
