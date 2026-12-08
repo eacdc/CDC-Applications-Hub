@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { get, inr, post, put, TOOL_LABEL, TYPE_GROUPS, REPEAT_TYPES, isPackaging, type SettingsDoc, type Vendor, href } from '../api'
+import { get, inr, post, put, TOOL_LABEL, TYPE_GROUPS, canRepeat, isPackaging, ddmmyyyy, type SettingsDoc, type Vendor, href } from '../api'
 import OtherOrderForm from './OtherOrderForm'
 import { toolNumber } from './Register'
 import { ClientInput, ErpSearchInput, ProductInput, jobNumber, type ErpHit } from '../erp'
@@ -14,6 +14,11 @@ type Estimate = {
   lines: { label: string; qty: number; unit: string; rate: number; amount: number }[]
 }
 type Hit = { id: string; tool_no: number | null; repeat_no: number; dup_no: number; order_code: string; description: string; order_date: string | null }
+/** A tool the Prepress FMS asked for (its Create PO link: /orders/new?fms=<id>). */
+export type FmsTool = {
+  id: string; tool_type: string; plant: string; job_no: string | null; client: string | null; mis: string | null; job_name: string | null
+  plan_date: string | null; remarks: string | null; username: string | null; executive: string | null
+}
 
 const localToday = () => new Date().toLocaleDateString('en-CA')
 const num = (v: unknown) => (v === '' || v == null ? null : Number(v))
@@ -98,6 +103,8 @@ export default function OrderForm() {
   const [error, setError] = useState('')
   const [est, setEst] = useState<Estimate | null>(null)
   const [orig, setOrig] = useState<any>(null)
+  const [copyOf, setCopyOf] = useState<string | null>(params.get('copy_of')) // foil job work filled in from an old PO
+  const [fms, setFms] = useState<FmsTool | null>(null)
 
   const vendors = useQuery({ queryKey: ['vendors'], queryFn: () => get<Vendor[]>('/api/vendors') })
   const settings = useQuery({ queryKey: ['settings'], queryFn: () => get<SettingsDoc>('/api/settings') })
@@ -126,6 +133,24 @@ export default function OrderForm() {
     const rid = params.get('repeat_of')
     if (!rid || editing) return
     get<any>(`/api/orders/${rid}`).then((o) => { if (o.tool_no != null) pickRepeat(o.tool_no, o.tool_type) }).catch((e) => setError(e.message))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Create PO from the Prepress FMS: the job's details, and the tool it asked for
+  useEffect(() => {
+    const fid = params.get('fms')
+    if (!fid || editing) return
+    get<FmsTool>(`/api/fms-tools/${fid}`).then((t) => {
+      setFms(t)
+      setToolType(t.tool_type)
+      setMode('new')
+      if (isPackaging(t.tool_type)) {
+        set({
+          plant: t.plant || 'kolkata', mis: t.mis ?? '', client: t.client ?? '', product: t.job_name ?? '',
+          job_code: t.job_no ? (jobNumber(t.job_no) ? `${jobNumber(t.job_no)}-1` : t.job_no) : '', plan_date: t.plan_date ?? '', remarks: t.remarks ?? '',
+        })
+      }
+    }).catch((e) => setError(e.message))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -165,8 +190,13 @@ export default function OrderForm() {
     set({ vendor_id: '', width_cm: '', height_cm: '', pieces: '1', total_in: '', perforation_in: '' })
   }
 
-  async function pickRepeat(dieNo: number, type = toolType) {
+  async function pickRepeat(dieNo: number, type = toolType, orderId?: string) {
     setError('')
+    if (type === 'foil_work') { // a new PO filled in from the old one
+      setMode('repeat')
+      setCopyOf(orderId ?? null)
+      return
+    }
     if (!isPackaging(type)) { // the commercial form loads its own pre-fill
       setToolType(type)
       setMode('repeat')
@@ -275,6 +305,7 @@ export default function OrderForm() {
             ...(toolType === 'foil_block' ? { pieces: f.pieces, thickness: f.thickness, metal: f.metal } : {}) },
       description: desc, main_pdf: main?.file_id ?? null, extra_files: extras.map((x) => x.file_id),
       figures: isDie ? { total_in: f.total_in, perforation_in: f.perforation_in || 0 } : {},
+      fms_tool_id: editing ? null : fms?.id ?? null,
     }
     setBusy('Saving…')
     try {
@@ -323,35 +354,45 @@ export default function OrderForm() {
         </h1>
       </div>
 
+      {fms && !editing && (
+        <div className="card border-l-4 border-brand-600 text-sm">
+          <b>Prepress FMS:</b> {TOOL_LABEL[fms.tool_type]} for job <b>{fms.job_no ?? '—'}</b>{fms.client ? ` · ${fms.client}` : ''}{fms.job_name ? ` · ${fms.job_name}` : ''}
+          {fms.plan_date ? ` · plan ${ddmmyyyy(fms.plan_date)}` : ''}
+          <div className="text-xs text-slate-500">Saving this order marks the tool Ordered in the FMS; it shows Received there once the order is received.</div>
+        </div>
+      )}
+
       {!editing && (
         <div className="card flex flex-wrap items-center gap-4">
           {TYPE_GROUPS.map(([group, types]) => (
             <div key={group} className="flex flex-wrap items-center gap-1">
               <span className="mr-1 text-xs uppercase text-slate-500">{group}</span>
               {types.map((k) => (
-                <button key={k} className={toolType === k ? 'btn-primary' : 'btn-ghost'} onClick={() => switchType(k)}>{TOOL_LABEL[k]}</button>
+                <button key={k} className={toolType === k ? 'btn-primary' : 'btn-ghost'} disabled={!!fms && k !== toolType}
+                  title={fms && k !== toolType ? 'The Prepress FMS asked for this tool type' : undefined} onClick={() => switchType(k)}>{TOOL_LABEL[k]}</button>
               ))}
             </div>
           ))}
-          {REPEAT_TYPES.includes(toolType) && (
+          {canRepeat(toolType) && (
             <div className="flex gap-1 sm:border-l sm:pl-4">
               <button className={mode === 'new' ? 'btn-primary' : 'btn-ghost'} onClick={() => {
                 if (mode === 'new') return
-                setMode('new'); setRepeatOf(null); setRepeatNo(0); setDescEdited(false); setMain(null)
+                setMode('new'); setRepeatOf(null); setCopyOf(null); setRepeatNo(0); setDescEdited(false); setMain(null)
                 setF({ ...EMPTY, vendor_id: f.vendor_id, machine: f.machine, wood_size: f.wood_size, board: f.board })
               }}>New {isDie ? 'die' : 'order'}</button>
-              <button className={mode === 'repeat' ? 'btn-primary' : 'btn-ghost'} onClick={() => { setMode('repeat'); setRepeatOf(null) }}>Repeat</button>
+              <button className={mode === 'repeat' ? 'btn-primary' : 'btn-ghost'} onClick={() => { setMode('repeat'); setRepeatOf(null); setCopyOf(null) }}>Repeat</button>
             </div>
           )}
         </div>
       )}
 
-      {mode === 'repeat' && !editing && repeatOf == null && <RepeatPicker key={toolType} toolType={toolType} onPick={(n) => pickRepeat(n)} />}
+      {mode === 'repeat' && !editing && repeatOf == null && copyOf == null && <RepeatPicker key={toolType} toolType={toolType} onPick={(n, oid) => pickRepeat(n, toolType, oid)} />}
 
       {editing && !orig && !error && <p className="text-slate-500">Loading…</p>}
-      {!isPackaging(toolType) && (!editing || orig) && (mode === 'new' || repeatOf != null || editing) && (
-        <OtherOrderForm key={`${toolType}-${repeatOf ?? 'new'}`} toolType={toolType} id={id} orig={orig ?? undefined}
-          repeatOf={mode === 'repeat' && !editing ? repeatOf : null} onChangeRepeat={() => setRepeatOf(null)} />
+      {!isPackaging(toolType) && (!editing || orig) && (mode === 'new' || repeatOf != null || copyOf != null || editing) && (!params.get('fms') || fms) && (
+        <OtherOrderForm key={`${toolType}-${repeatOf ?? copyOf ?? 'new'}`} toolType={toolType} id={id} orig={orig ?? undefined}
+          repeatOf={mode === 'repeat' && !editing ? repeatOf : null} copyFrom={!editing ? copyOf : null} fms={editing ? null : fms}
+          onChangeRepeat={() => { setRepeatOf(null); setCopyOf(null); setMode('repeat') }} />
       )}
 
       {isPackaging(toolType) && (!editing || orig) && (mode === 'new' || repeatOf != null || editing) && (
@@ -502,13 +543,14 @@ export default function OrderForm() {
           </div>
         </div>
       )}
-      {error && mode === 'repeat' && repeatOf == null && <p className="text-red-600">{error}</p>}
+      {error && ((mode === 'repeat' && repeatOf == null) || (params.get('fms') && !fms)) && <p className="text-red-600">{error}</p>}
     </div>
   )
 }
 
 /** Repeat: find the die or block by number, MIS, job code or any word, then pick it. */
-export function RepeatPicker({ toolType, onPick }: { toolType: string; onPick: (dieNo: number) => void }) {
+export function RepeatPicker({ toolType, onPick }: { toolType: string; onPick: (dieNo: number, orderId: string) => void }) {
+  const foil = toolType === 'foil_work' // foil POs are numbered per year: pick the PO itself
   const [q, setQ] = useState('')
   const [hits, setHits] = useState<Hit[]>([])
   useEffect(() => {
@@ -521,15 +563,16 @@ export function RepeatPicker({ toolType, onPick }: { toolType: string; onPick: (
   }, [q, toolType])
   return (
     <div className="card space-y-2">
-      <label className="label">Which {TOOL_LABEL[toolType].toLowerCase()} is being repeated? Type its number, {isPackaging(toolType) ? 'MIS number, ' : ''}job number or a word of the name</label>
+      <label className="label">{foil ? 'Which foil job work PO is ordered again? Type its PO number, job number or a word of the job name. It gets a new PO number.'
+        : `Which ${TOOL_LABEL[toolType].toLowerCase()} is being repeated? Type its number, ${isPackaging(toolType) ? 'MIS number, ' : ''}job number or a word of the name`}</label>
       <input className="input max-w-lg" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="1234" />
       {hits.length > 0 && (
         <table className="tbl"><tbody>
-          {hits.filter((h, i) => h.tool_no != null && hits.findIndex((x) => x.tool_no === h.tool_no) === i).map((h) => (
+          {hits.filter((h, i) => h.tool_no != null && (foil || hits.findIndex((x) => x.tool_no === h.tool_no) === i)).map((h) => (
             <tr key={h.id}>
-              <td className="whitespace-nowrap font-semibold">{toolNumber(h)}</td>
+              <td className="whitespace-nowrap font-semibold">{foil ? h.order_code : toolNumber(h)}</td>
               <td className="text-xs">{h.description}</td>
-              <td><button className="btn-ghost" onClick={() => onPick(h.tool_no!)}>Repeat {h.tool_no}</button></td>
+              <td><button className="btn-ghost" onClick={() => onPick(h.tool_no!, h.id)}>{foil ? 'Order again' : `Repeat ${h.tool_no}`}</button></td>
             </tr>
           ))}
         </tbody></table>

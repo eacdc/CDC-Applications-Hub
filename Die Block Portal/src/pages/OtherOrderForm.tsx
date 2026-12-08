@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { get, inr, post, put, TOOL_LABEL, type SettingsDoc, type Vendor } from '../api'
 import { ClientInput, ErpSearchInput, ProductInput, type ErpHit } from '../erp'
+import type { FmsTool } from './OrderForm'
 
 type Estimate = { available: boolean; total: number | null; warnings: string[]; lines: { label: string; qty: number; unit: string; rate: number; amount: number }[] }
 
@@ -31,13 +32,16 @@ function fromOrder(o: any): Form {
 }
 
 /**
- * The order form for commercial dies and blocks, positive films (priced per
- * square inch, no PDF to measure) and foil job work (a PO at an agreed rate
- * per impression, numbered per financial year).
- * repeatOf: a commercial die or block ordered again; it keeps its number.
+ * The order form for commercial dies and blocks, positive and negative films
+ * (priced per square inch, no PDF to measure) and foil job work (a PO at an
+ * agreed rate per impression, numbered per financial year).
+ * repeatOf: a commercial die, block or film ordered again; it keeps its number.
+ * copyFrom: an old foil job work PO (its id) to fill a new PO in from.
+ * fms: the Prepress FMS job this order is made for (its Create PO link).
  */
-export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, onChangeRepeat }: {
-  toolType: string; id?: string; orig?: any; repeatOf?: number | null; onChangeRepeat?: () => void
+export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, copyFrom = null, fms = null, onChangeRepeat }: {
+  toolType: string; id?: string; orig?: any; repeatOf?: number | null; copyFrom?: string | null; fms?: FmsTool | null
+  onChangeRepeat?: () => void
 }) {
   const nav = useNavigate()
   const qc = useQueryClient()
@@ -48,6 +52,7 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, on
   const [numberEdited, setNumberEdited] = useState(false)
   const [repeatNo, setRepeatNo] = useState(0)
   const [erpName, setErpName] = useState('') // the description last filled from the ERP, replaced by the next pick
+  const [copiedCode, setCopiedCode] = useState('')
   const [extras, setExtras] = useState<{ file_id: string; name: string }[]>([])
   const [est, setEst] = useState<Estimate | null>(null)
   const [busy, setBusy] = useState('')
@@ -76,6 +81,26 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, on
       setRepeatNo(src.next_repeat_no)
     }).catch((e) => setError(e.message))
   }, [repeatOf, toolType, editing])
+
+  // foil job work ordered again: a new PO filled in from the old one
+  useEffect(() => {
+    if (!copyFrom || editing) return
+    get<any>(`/api/orders/${copyFrom}`).then((src) => {
+      setF({ ...fromOrder(src), order_date: localToday(), plan_date: '', delivery_date: '', remarks: '' })
+      setCopiedCode(src.order_code)
+    }).catch((e) => setError(e.message))
+  }, [copyFrom, editing])
+
+  // Create PO from the Prepress FMS: the job's details
+  useEffect(() => {
+    if (!fms || editing) return
+    setF((x) => ({
+      ...x, plant: fms.plant || x.plant, job_code: fms.job_no ?? x.job_code, client: fms.client ?? x.client,
+      description: fms.job_name ?? x.description, remarks: fms.remarks ?? x.remarks, requested_by: fms.username ?? x.requested_by,
+      ...(isFoil ? { delivery_date: fms.plan_date ?? x.delivery_date } : { plan_date: fms.plan_date ?? x.plan_date }),
+    }))
+    if (fms.job_name) setErpName(fms.job_name)
+  }, [fms, editing, isFoil])
 
   // the number a new order would get (foil job work: per financial year of the order date)
   useEffect(() => {
@@ -134,6 +159,7 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, on
             quantity: f.quantity, rate: f.rate, delivery_date: f.delivery_date || null }
         : { requested_by: f.requested_by, sq_inch: f.sq_inch },
       main_pdf: null, extra_files: extras.map((x) => x.file_id), figures: {},
+      fms_tool_id: editing ? null : fms?.id ?? null, copied_from: editing ? null : copyFrom,
     }
     setBusy('Saving…')
     try {
@@ -175,6 +201,10 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, on
                 onChange={(e) => { setNo(e.target.value.replace(/\D/g, '')); setNumberEdited(true) }} />
             )}
             {isFoil && !editing && <p className="text-xs text-slate-500">Given when saved</p>}
+            {copiedCode && !editing && (
+              <p className="text-xs text-slate-500">Filled in from {copiedCode}
+                {onChangeRepeat && <button className="ml-2 text-brand-600 hover:underline" onClick={onChangeRepeat}>change</button>}</p>
+            )}
             {numberEdited && !editing && <p className="text-xs text-amber-700">Typed by hand; must not be in use</p>}
           </div>
           <div>

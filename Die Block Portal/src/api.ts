@@ -97,16 +97,17 @@ export type SettingsDoc = { tolerance_pct: number; lists: Record<string, string[
 export const TOOL_LABEL: Record<string, string> = {
   die: 'Cutting die', emboss_block: 'Emboss block', foil_block: 'Foil block',
   com_die: 'Commercial die', com_emboss: 'Commercial emboss block', com_foil: 'Commercial foil block',
-  film: 'Positive film', foil_work: 'Foil job work',
+  film: 'Positive film', neg_film: 'Negative film', foil_work: 'Foil job work',
 }
 /** The packaging types are measured from the PDF; the others are not. */
 export const PACKAGING_TYPES = ['die', 'emboss_block', 'foil_block']
-export const SQ_INCH_TYPES = ['com_die', 'com_emboss', 'com_foil', 'film']
+export const SQ_INCH_TYPES = ['com_die', 'com_emboss', 'com_foil', 'film', 'neg_film']
 export const isPackaging = (t: string) => PACKAGING_TYPES.includes(t)
-/** Types that can be ordered again as a repeat, keeping the number (not films, not foil job work). */
-export const REPEAT_TYPES = ['die', 'emboss_block', 'foil_block', 'com_die', 'com_emboss', 'com_foil']
+/** Types ordered again as a repeat, keeping the number. Foil job work is "repeated" as a new PO filled in from an old one. */
+export const REPEAT_TYPES = ['die', 'emboss_block', 'foil_block', 'com_die', 'com_emboss', 'com_foil', 'film', 'neg_film']
+export const canRepeat = (t: string) => REPEAT_TYPES.includes(t) || t === 'foil_work'
 export const TYPE_GROUPS: [string, string[]][] = [
-  ['Packaging', PACKAGING_TYPES], ['Commercial', ['com_die', 'com_emboss', 'com_foil']], ['Other', ['film', 'foil_work']],
+  ['Packaging', PACKAGING_TYPES], ['Commercial', ['com_die', 'com_emboss', 'com_foil']], ['Other', ['film', 'neg_film', 'foil_work']],
 ]
 export const PACKAGING_LABEL = Object.fromEntries(PACKAGING_TYPES.map((t) => [t, TOOL_LABEL[t]]))
 
