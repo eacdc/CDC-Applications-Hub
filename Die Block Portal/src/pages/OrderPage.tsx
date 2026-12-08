@@ -61,7 +61,10 @@ function Actions({ o }: { o: Order }) {
     <div className="flex w-full flex-wrap items-center gap-2 md:ml-auto md:w-auto md:justify-end">
       {!locked && can('prepress') && <Link className="btn-ghost" to={`/orders/${o.id}/edit`}>Edit</Link>}
       {REPEAT_TYPES.includes(o.tool_type) && o.tool_no != null && can('prepress') && (
-        <Link className="btn-ghost" to={`/orders/new?tool_type=${o.tool_type}&repeat_of=${o.id}`}>Repeat this {o.tool_type.endsWith('die') ? 'die' : 'block'}</Link>
+        <Link className="btn-ghost" to={`/orders/new?tool_type=${o.tool_type}&repeat_of=${o.id}`}>Repeat this {o.tool_type.endsWith('die') ? 'die' : o.tool_type.endsWith('film') ? 'film' : 'block'}</Link>
+      )}
+      {o.tool_type === 'foil_work' && can('prepress') && (
+        <Link className="btn-ghost" to={`/orders/new?tool_type=foil_work&copy_of=${o.id}`}>Order again</Link>
       )}
       {!locked && can('prepress', 'coordinator') && (o.received
         ? <button className="btn-ghost" onClick={() => run('received', { received: false })}>Undo received</button>
@@ -122,6 +125,8 @@ export default function OrderPage() {
     ['Vendor', o.vendor_name],
     ['MIS numbers', (o.mis_numbers ?? []).join(', ')],
     ['Job code', o.job_code],
+    ['Filled in from', o.copied_from_code],
+    ['Prepress FMS', o.fms_tool_id ? "Made from the FMS's Create PO: its tooling status follows this order" : null],
     ['Client', o.client],
     ['Ups', `${o.ups ?? o.ups_text ?? ''}${o.ups_mixed ? ' (mixed)' : ''}`],
     ['Job dimension', o.dimension_mm ? [o.dimension_mm.l, o.dimension_mm.b, o.dimension_mm.h].filter((x) => x != null).join(' × ') + ' mm' : o.dimension_text],
