@@ -225,7 +225,7 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
           </div>
           <ErpSearchInput field="job" label="Job number" placeholder={isFoil ? 'J01234_26_27' : 'J01234'} plant={f.plant} date={f.order_date}
             value={f.job_code} onChange={(v) => set({ job_code: v })} onPick={pickJob} />
-          {txt('so_no', 'Sales order no. (if no job card yet)', { placeholder: 'SL01234_26_27' })}
+          {txt('so_no', 'Sales order / unordered no. (if no job card yet)', { placeholder: 'SL01234_26_27 or UN-004300' })}
           <ClientInput plant={f.plant} value={f.client} onChange={(v) => set({ client: v })} />
           <div className="sm:col-span-2 md:col-span-4">
             <ProductInput plant={f.plant} client={f.client} value={f.description} onChange={(v) => set({ description: v })} required
