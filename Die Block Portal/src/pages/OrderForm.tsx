@@ -16,7 +16,7 @@ type Estimate = {
 type Hit = { id: string; tool_no: number | null; repeat_no: number; dup_no: number; order_code: string; description: string; order_date: string | null }
 /** A tool the Prepress FMS asked for (its Create PO link: /orders/new?fms=<id>). */
 export type FmsTool = {
-  id: string; tool_type: string; plant: string; job_no: string | null; client: string | null; mis: string | null; job_name: string | null
+  id: string; tool_type: string; plant: string; job_no: string | null; so_no?: string | null; client: string | null; mis: string | null; job_name: string | null
   plan_date: string | null; remarks: string | null; username: string | null; executive: string | null
 }
 
@@ -28,7 +28,7 @@ const Star = () => <span className="text-red-600"> *</span>
 
 const EMPTY = {
   plant: 'kolkata', order_date: localToday(), vendor_id: '', plan_date: '', remarks: '',
-  mis: '', job_code: '', client: '', product: '', ups: '', ups_mixed: false,
+  mis: '', job_code: '', so_no: '', client: '', product: '', ups: '', ups_mixed: false,
   l: '', b: '', h: '',
   board: '', machine: '', wood_size: '', pertinax: 'NO', nick: 'NO', emboss: 'NO', attached: 'PDF',
   width_cm: '', height_cm: '', pieces: '1', thickness: '7 MM', metal: 'BRASS',
@@ -63,7 +63,7 @@ function fromOrder(o: any): Form {
     ...EMPTY,
     plant: o.plant ?? 'kolkata', vendor_id: o.vendor_id ?? '', remarks: o.remarks ?? '',
     plan_date: o.plan_date ?? '', order_date: o.order_date ?? localToday(),
-    mis: (o.mis_numbers ?? []).join(', '), job_code: o.job_code ?? '', client: o.client ?? '', product: o.product ?? '',
+    mis: (o.mis_numbers ?? []).join(', '), job_code: o.job_code ?? '', so_no: o.so_no ?? '', client: o.client ?? '', product: o.product ?? '',
     ups: str(o.ups), ups_mixed: !!o.ups_mixed,
     l: str(o.dimension_mm?.l), b: str(o.dimension_mm?.b), h: str(o.dimension_mm?.h),
     board: s.board ?? '', machine: s.machine ?? '', wood_size: s.wood_size ?? '',
@@ -147,7 +147,7 @@ export default function OrderForm() {
       if (isPackaging(t.tool_type)) {
         set({
           plant: t.plant || 'kolkata', mis: t.mis ?? '', client: t.client ?? '', product: t.job_name ?? '',
-          job_code: t.job_no ? (jobNumber(t.job_no) ? `${jobNumber(t.job_no)}-1` : t.job_no) : '', plan_date: t.plan_date ?? '', remarks: t.remarks ?? '',
+          job_code: t.job_no ? (jobNumber(t.job_no) ? `${jobNumber(t.job_no)}-1` : t.job_no) : '', so_no: t.so_no ?? '', plan_date: t.plan_date ?? '', remarks: t.remarks ?? '',
         })
       }
     }).catch((e) => setError(e.message))
@@ -296,7 +296,7 @@ export default function OrderForm() {
       tool_type: toolType, repeat_of: mode === 'repeat' && !editing ? repeatOf : null,
       tool_no: num(toolNo), number_edited: numberEdited,
       plant: f.plant, order_date: f.order_date, vendor_id: f.vendor_id, plan_date: f.plan_date || null,
-      remarks: f.remarks, mis_numbers: f.mis ? [f.mis] : [], job_code: f.job_code, client: f.client, product: f.product,
+      remarks: f.remarks, mis_numbers: f.mis ? [f.mis] : [], job_code: f.job_code, so_no: f.so_no, client: f.client, product: f.product,
       ups: num(f.ups), ups_mixed: f.ups_mixed,
       dimension_mm: isDie && f.l && f.b ? { l: num(f.l), b: num(f.b), h: num(f.h) } : null,
       spec: isDie
@@ -356,7 +356,7 @@ export default function OrderForm() {
 
       {fms && !editing && (
         <div className="card border-l-4 border-brand-600 text-sm">
-          <b>Prepress FMS:</b> {TOOL_LABEL[fms.tool_type]} for job <b>{fms.job_no ?? '—'}</b>{fms.client ? ` · ${fms.client}` : ''}{fms.job_name ? ` · ${fms.job_name}` : ''}
+          <b>Prepress FMS:</b> {TOOL_LABEL[fms.tool_type]} for {fms.job_no ? <>job <b>{fms.job_no}</b></> : fms.so_no ? <>sales order <b>{fms.so_no}</b> (no job card yet)</> : 'a job with no number'}{fms.client ? ` · ${fms.client}` : ''}{fms.job_name ? ` · ${fms.job_name}` : ''}
           {fms.plan_date ? ` · plan ${ddmmyyyy(fms.plan_date)}` : ''}
           <div className="text-xs text-slate-500">Saving this order marks the tool Ordered in the FMS; it shows Received there once the order is received.</div>
         </div>
@@ -425,6 +425,7 @@ export default function OrderForm() {
                 value={f.mis} onChange={(v) => set({ mis: v })} onPick={pickMis} />
               <ErpSearchInput field="job" label="Job code" placeholder="1234-1" plant={f.plant} date={f.order_date}
                 value={f.job_code} onChange={(v) => set({ job_code: v })} onPick={pickJob} />
+              {txt('so_no', 'Sales order no. (if no job card yet)', { placeholder: 'SL01234_26_27' })}
               <ClientInput plant={f.plant} value={f.client} onChange={(v) => set({ client: v })} />
               <div className="sm:col-span-2">
                 <ProductInput plant={f.plant} client={f.client} value={f.product} onChange={(v) => set({ product: v })}
