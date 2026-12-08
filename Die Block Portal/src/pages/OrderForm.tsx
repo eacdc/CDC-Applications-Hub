@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { get, inr, post, put, TOOL_LABEL, TYPE_GROUPS, isPackaging, type SettingsDoc, type Vendor, href } from '../api'
+import { get, inr, post, put, TOOL_LABEL, TYPE_GROUPS, REPEAT_TYPES, isPackaging, type SettingsDoc, type Vendor, href } from '../api'
 import OtherOrderForm from './OtherOrderForm'
 import { toolNumber } from './Register'
-import { ClientInput, ErpFinder, ProductInput, jobNumber } from '../erp'
+import { ClientInput, ErpSearchInput, ProductInput, jobNumber, type ErpHit } from '../erp'
 
 type Measurement = Record<string, any> & { method: string; warnings: string[] }
 type Upload = { file_id: string; preview_id: string | null; measurement: Measurement | null; name: string }
@@ -17,6 +17,9 @@ type Hit = { id: string; tool_no: number | null; repeat_no: number; dup_no: numb
 
 const localToday = () => new Date().toLocaleDateString('en-CA')
 const num = (v: unknown) => (v === '' || v == null ? null : Number(v))
+const days = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000
+/** A field that must be filled before saving. */
+const Star = () => <span className="text-red-600"> *</span>
 
 const EMPTY = {
   plant: 'kolkata', order_date: localToday(), vendor_id: '', plan_date: '', remarks: '',
@@ -122,7 +125,7 @@ export default function OrderForm() {
   useEffect(() => {
     const rid = params.get('repeat_of')
     if (!rid || editing) return
-    get<any>(`/api/orders/${rid}`).then((o) => { if (o.tool_no != null) pickRepeat(o.tool_no) }).catch((e) => setError(e.message))
+    get<any>(`/api/orders/${rid}`).then((o) => { if (o.tool_no != null) pickRepeat(o.tool_no, o.tool_type) }).catch((e) => setError(e.message))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -162,12 +165,18 @@ export default function OrderForm() {
     set({ vendor_id: '', width_cm: '', height_cm: '', pieces: '1', total_in: '', perforation_in: '' })
   }
 
-  async function pickRepeat(dieNo: number) {
+  async function pickRepeat(dieNo: number, type = toolType) {
     setError('')
-    try {
-      const src = await get<any>(`/api/orders/repeat-source?tool_no=${dieNo}`)
+    if (!isPackaging(type)) { // the commercial form loads its own pre-fill
+      setToolType(type)
       setMode('repeat')
-      setToolType('die')
+      setRepeatOf(dieNo)
+      return
+    }
+    try {
+      const src = await get<any>(`/api/orders/repeat-source?tool_type=${type}&tool_no=${dieNo}`)
+      setMode('repeat')
+      setToolType(type)
       setRepeatOf(dieNo)
       setRepeatNo(src.next_repeat_no)
       setToolNo(String(dieNo))
@@ -231,6 +240,25 @@ export default function OrderForm() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [figKey])
 
+  // the ERP type-ahead: picking a product (MIS) or a job card fills client, product, MIS and job code
+  const misList = (v: string) => v.split(/[,&/]/).map((x) => x.trim()).filter(Boolean)
+  function pickMis(h: ErpHit) {
+    const mis = misList(f.mis)
+    mis.pop() // the part being typed
+    if (h.mis && !mis.includes(h.mis)) mis.push(h.mis)
+    const near = h.job_no && h.job_date && f.order_date && days(h.job_date, f.order_date) <= 90
+    set({
+      mis: mis.join(', '), client: h.client ?? f.client, product: h.product ?? f.product,
+      job_code: f.job_code || (toolType !== 'die' && near ? `${jobNumber(h.job_no!)}-1` : ''),
+    })
+  }
+  function pickJob(h: ErpHit) {
+    const content = /^\s*J?0*\d{1,6}-(\d{1,2})\s*$/i.exec(f.job_code)?.[1] ?? '1'
+    const mis = misList(f.mis)
+    if (h.mis && !mis.includes(h.mis)) mis.push(h.mis)
+    set({ job_code: `${jobNumber(h.job_no!)}-${content}`, mis: mis.join(', '), client: h.client ?? f.client, product: h.product ?? f.product })
+  }
+
   async function save() {
     setError('')
     const isDie = toolType === 'die'
@@ -279,9 +307,9 @@ export default function OrderForm() {
       </select>
     </div>
   )
-  const txt = (key: keyof Form, label: string, props: Record<string, unknown> = {}) => (
+  const txt = (key: keyof Form, label: string, props: Record<string, unknown> = {}, required = false) => (
     <div>
-      <label className="label">{label}</label>
+      <label className="label">{label}{required && <Star />}</label>
       <input className="input" value={f[key] as string} onChange={(e) => set({ [key]: e.target.value } as Partial<Form>)} {...props} />
     </div>
   )
@@ -305,19 +333,26 @@ export default function OrderForm() {
               ))}
             </div>
           ))}
-          {isDie && (
-            <div className="flex gap-1 border-l pl-4">
-              <button className={mode === 'new' ? 'btn-primary' : 'btn-ghost'} onClick={() => { setMode('new'); setRepeatOf(null); setDescEdited(false); setF({ ...EMPTY, vendor_id: f.vendor_id, machine: f.machine, wood_size: f.wood_size, board: f.board }); setMain(null) }}>New die</button>
-              <button className={mode === 'repeat' ? 'btn-primary' : 'btn-ghost'} onClick={() => setMode('repeat')}>Repeat</button>
+          {REPEAT_TYPES.includes(toolType) && (
+            <div className="flex gap-1 sm:border-l sm:pl-4">
+              <button className={mode === 'new' ? 'btn-primary' : 'btn-ghost'} onClick={() => {
+                if (mode === 'new') return
+                setMode('new'); setRepeatOf(null); setRepeatNo(0); setDescEdited(false); setMain(null)
+                setF({ ...EMPTY, vendor_id: f.vendor_id, machine: f.machine, wood_size: f.wood_size, board: f.board })
+              }}>New {isDie ? 'die' : 'order'}</button>
+              <button className={mode === 'repeat' ? 'btn-primary' : 'btn-ghost'} onClick={() => { setMode('repeat'); setRepeatOf(null) }}>Repeat</button>
             </div>
           )}
         </div>
       )}
 
-      {mode === 'repeat' && !editing && repeatOf == null && <RepeatPicker onPick={pickRepeat} />}
+      {mode === 'repeat' && !editing && repeatOf == null && <RepeatPicker key={toolType} toolType={toolType} onPick={(n) => pickRepeat(n)} />}
 
       {editing && !orig && !error && <p className="text-slate-500">Loading…</p>}
-      {!isPackaging(toolType) && (!editing || orig) && <OtherOrderForm key={toolType} toolType={toolType} id={id} orig={orig ?? undefined} />}
+      {!isPackaging(toolType) && (!editing || orig) && (mode === 'new' || repeatOf != null || editing) && (
+        <OtherOrderForm key={`${toolType}-${repeatOf ?? 'new'}`} toolType={toolType} id={id} orig={orig ?? undefined}
+          repeatOf={mode === 'repeat' && !editing ? repeatOf : null} onChangeRepeat={() => setRepeatOf(null)} />
+      )}
 
       {isPackaging(toolType) && (!editing || orig) && (mode === 'new' || repeatOf != null || editing) && (
         <div className="grid gap-4 xl:grid-cols-[1fr_420px]">
@@ -336,30 +371,24 @@ export default function OrderForm() {
                 {numberEdited && !editing && <p className="text-xs text-amber-700">Typed by hand; must not be in use</p>}
               </div>
               {sel('plant', lists.plant, 'Plant')}
-              {txt('order_date', 'Order date', { type: 'date' })}
+              {txt('order_date', 'Order date', { type: 'date' }, true)}
               {txt('plan_date', 'Plan date', { type: 'date' })}
               <div className="sm:col-span-2">
-                <label className="label">Vendor</label>
+                <label className="label">Vendor<Star /></label>
                 <select className="input" value={f.vendor_id} onChange={(e) => set({ vendor_id: e.target.value })}>
                   <option value="">—</option>
                   {choices.map((v) => <option key={v.id} value={v.id}>{v.name}{v.rate_cards.includes(toolType) ? '' : ' (no rate card)'}</option>)}
                 </select>
               </div>
-              {txt('mis', 'MIS numbers', { placeholder: '12345, 12346' })}
-              {txt('job_code', 'Job code', { placeholder: '1234-1' })}
+              <ErpSearchInput field="mis" label="MIS numbers" placeholder="12345, 12346" plant={f.plant} date={f.order_date}
+                value={f.mis} onChange={(v) => set({ mis: v })} onPick={pickMis} />
+              <ErpSearchInput field="job" label="Job code" placeholder="1234-1" plant={f.plant} date={f.order_date}
+                value={f.job_code} onChange={(v) => set({ job_code: v })} onPick={pickJob} />
               <ClientInput plant={f.plant} value={f.client} onChange={(v) => set({ client: v })} />
               <div className="sm:col-span-2">
                 <ProductInput plant={f.plant} client={f.client} value={f.product} onChange={(v) => set({ product: v })}
                   onPick={(p) => { if (p.mis && !f.mis.split(/[\s,&/]+/).includes(p.mis)) set({ mis: f.mis.trim() ? `${f.mis}, ${p.mis}` : p.mis }) }} />
               </div>
-              <ErpFinder plant={f.plant} date={f.order_date} code={f.job_code} mis={f.mis} onPick={(j) => {
-                const mis = f.mis.split(/[\s,&/]+/).filter(Boolean)
-                if (j.mis && !mis.includes(j.mis)) mis.push(j.mis)
-                set({
-                  client: j.client ?? f.client, product: j.job_name ?? f.product, mis: mis.join(', '),
-                  job_code: f.job_code || (isDie || j.status === 'sales_order' ? '' : `${jobNumber(j.job_no)}-1`),
-                })
-              }} />
               <div className="flex items-end gap-2">
                 <div className="w-20">{txt('ups', 'Ups', { inputMode: 'numeric' })}</div>
                 <label className="mb-2 flex items-center gap-1 text-sm">
@@ -389,8 +418,8 @@ export default function OrderForm() {
               </div>
             ) : (
               <div className="card grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
-                {txt('width_cm', toolType === 'foil_block' ? 'Block width (cm)' : 'Artwork width (cm)', { inputMode: 'decimal' })}
-                {txt('height_cm', toolType === 'foil_block' ? 'Block height (cm)' : 'Artwork height (cm)', { inputMode: 'decimal' })}
+                {txt('width_cm', toolType === 'foil_block' ? 'Block width (cm)' : 'Artwork width (cm)', { inputMode: 'decimal' }, !!main)}
+                {txt('height_cm', toolType === 'foil_block' ? 'Block height (cm)' : 'Artwork height (cm)', { inputMode: 'decimal' }, !!main)}
                 {toolType === 'foil_block' && <>
                   {txt('pieces', 'Pieces', { inputMode: 'numeric' })}
                   {sel('thickness', lists.block_thickness, 'Thickness')}
@@ -403,7 +432,7 @@ export default function OrderForm() {
             )}
 
             <div className="card space-y-2">
-              <label className="label">Description (on the PO and in the register)</label>
+              <label className="label">Description (on the PO and in the register)<Star /></label>
               <textarea className="input font-mono text-xs" rows={2} value={desc}
                 onChange={(e) => { setDesc(e.target.value); setDescEdited(true) }} />
               {descEdited && desc !== composed && (
@@ -417,7 +446,7 @@ export default function OrderForm() {
 
           <div className="space-y-4">
             <div className="card space-y-2">
-              <h2 className="font-semibold">{isDie ? 'Keyline PDF' : 'Artwork PDF'}</h2>
+              <h2 className="font-semibold">{isDie ? 'Keyline PDF' : 'Artwork PDF'}{!orig?.legacy && <Star />}</h2>
               <input type="file" accept="application/pdf" disabled={!!busy}
                 onChange={(e) => e.target.files?.[0] && uploadMain(e.target.files[0])} />
               {main && <p className="text-xs text-slate-600">{main.name}{m ? ` · measured by ${m.method}` : ''}</p>}
@@ -426,7 +455,7 @@ export default function OrderForm() {
               {m?.method === 'manual' && <p className="rounded bg-amber-50 p-2 text-xs text-amber-800">The PDF could not be measured. Type the figures below.</p>}
               {main && isDie && (
                 <div className="grid grid-cols-2 gap-2">
-                  {txt('total_in', 'Total rule (in)', { inputMode: 'decimal' })}
+                  {txt('total_in', 'Total rule (in)', { inputMode: 'decimal' }, true)}
                   {txt('perforation_in', 'Of which perforation (in)', { inputMode: 'decimal' })}
                   {m && (String(m.total_in) !== f.total_in || String(m.perforation_in) !== f.perforation_in) && (
                     <p className="col-span-2 text-xs text-amber-700">Corrected; the PDF measured {m.total_in} in, {m.perforation_in} in perforation. Both are kept.</p>
@@ -464,6 +493,7 @@ export default function OrderForm() {
 
             <div className="card space-y-2">
               {missing.length > 0 && <p className="text-sm text-slate-500">Still needed: {missing.join(', ')}</p>}
+              <p className="text-xs text-slate-500"><Star /> must be filled before saving</p>
               {error && <p className="rounded bg-red-50 p-2 text-sm text-red-700">{error}</p>}
               <button className="btn-primary w-full" disabled={!!busy || missing.length > 0} onClick={save}>
                 {busy || (editing ? 'Save changes' : 'Save order')}
@@ -477,21 +507,21 @@ export default function OrderForm() {
   )
 }
 
-/** Repeat: find the die by number, MIS, job code or any word, then pick it. */
-function RepeatPicker({ onPick }: { onPick: (dieNo: number) => void }) {
+/** Repeat: find the die or block by number, MIS, job code or any word, then pick it. */
+export function RepeatPicker({ toolType, onPick }: { toolType: string; onPick: (dieNo: number) => void }) {
   const [q, setQ] = useState('')
   const [hits, setHits] = useState<Hit[]>([])
   useEffect(() => {
     if (!q.trim()) return setHits([])
     const t = setTimeout(() => {
-      get<{ rows: Hit[] }>(`/api/orders?tool_type=die&page_size=15&q=${encodeURIComponent(q.trim())}`)
+      get<{ rows: Hit[] }>(`/api/orders?tool_type=${toolType}&page_size=15&q=${encodeURIComponent(q.trim())}`)
         .then((r) => setHits(r.rows)).catch(() => setHits([]))
     }, 250)
     return () => clearTimeout(t)
-  }, [q])
+  }, [q, toolType])
   return (
     <div className="card space-y-2">
-      <label className="label">Which die is being repeated? Type the die number, MIS number or a word of the name</label>
+      <label className="label">Which {TOOL_LABEL[toolType].toLowerCase()} is being repeated? Type its number, {isPackaging(toolType) ? 'MIS number, ' : ''}job number or a word of the name</label>
       <input className="input max-w-lg" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="1234" />
       {hits.length > 0 && (
         <table className="tbl"><tbody>
@@ -504,7 +534,8 @@ function RepeatPicker({ onPick }: { onPick: (dieNo: number) => void }) {
           ))}
         </tbody></table>
       )}
-      <p className="text-xs text-slate-500">The dimension search on the Register page also has a Repeat button.</p>
+      {q.trim() && hits.length === 0 && <p className="text-xs text-slate-500">No {TOOL_LABEL[toolType].toLowerCase()} found</p>}
+      <p className="text-xs text-slate-500">The order page has a Repeat button too{toolType === 'die' ? ', and so does the dimension search on the Register page' : ''}.</p>
     </div>
   )
 }

@@ -2,13 +2,15 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { get, inr, post, put, TOOL_LABEL, type SettingsDoc, type Vendor } from '../api'
-import { ClientInput, ErpFinder, ProductInput } from '../erp'
+import { ClientInput, ErpSearchInput, ProductInput, type ErpHit } from '../erp'
 
 type Estimate = { available: boolean; total: number | null; warnings: string[]; lines: { label: string; qty: number; unit: string; rate: number; amount: number }[] }
 
 const localToday = () => new Date().toLocaleDateString('en-CA')
 const num = (v: string) => (v.trim() === '' ? null : Number(v))
 const str = (v: unknown) => (v == null ? '' : String(v))
+/** A field that must be filled before saving. */
+const Star = () => <span className="text-red-600"> *</span>
 
 const EMPTY = {
   plant: 'kolkata', order_date: localToday(), plan_date: '', vendor_id: '', job_code: '', client: '', description: '', remarks: '',
@@ -32,8 +34,11 @@ function fromOrder(o: any): Form {
  * The order form for commercial dies and blocks, positive films (priced per
  * square inch, no PDF to measure) and foil job work (a PO at an agreed rate
  * per impression, numbered per financial year).
+ * repeatOf: a commercial die or block ordered again; it keeps its number.
  */
-export default function OtherOrderForm({ toolType, id, orig }: { toolType: string; id?: string; orig?: any }) {
+export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, onChangeRepeat }: {
+  toolType: string; id?: string; orig?: any; repeatOf?: number | null; onChangeRepeat?: () => void
+}) {
   const nav = useNavigate()
   const qc = useQueryClient()
   const editing = !!id
@@ -41,6 +46,8 @@ export default function OtherOrderForm({ toolType, id, orig }: { toolType: strin
   const [f, setF] = useState<Form>(EMPTY)
   const [no, setNo] = useState('')
   const [numberEdited, setNumberEdited] = useState(false)
+  const [repeatNo, setRepeatNo] = useState(0)
+  const [erpName, setErpName] = useState('') // the description last filled from the ERP, replaced by the next pick
   const [extras, setExtras] = useState<{ file_id: string; name: string }[]>([])
   const [est, setEst] = useState<Estimate | null>(null)
   const [busy, setBusy] = useState('')
@@ -56,15 +63,26 @@ export default function OtherOrderForm({ toolType, id, orig }: { toolType: strin
     if (!orig) return
     setF(fromOrder(orig))
     setNo(orig.po_no ?? String(orig.tool_no ?? ''))
+    setRepeatNo(orig.repeat_no ?? 0)
     setExtras((orig.files?.extra ?? []).map((x: string) => ({ file_id: x, name: orig.file_info?.[x]?.name ?? 'file' })))
   }, [orig])
 
+  // a repeat: the latest order of that number, with today's date
+  useEffect(() => {
+    if (repeatOf == null || editing) return
+    get<any>(`/api/orders/repeat-source?tool_type=${toolType}&tool_no=${repeatOf}`).then((src) => {
+      setF({ ...fromOrder(src), order_date: localToday(), plan_date: '', delivery_date: '', remarks: '' })
+      setNo(String(repeatOf))
+      setRepeatNo(src.next_repeat_no)
+    }).catch((e) => setError(e.message))
+  }, [repeatOf, toolType, editing])
+
   // the number a new order would get (foil job work: per financial year of the order date)
   useEffect(() => {
-    if (editing) return
+    if (editing || repeatOf != null) return
     get<{ tool_no: number; po_no?: string }>(`/api/orders/next-number?tool_type=${toolType}&date=${f.order_date || localToday()}`)
       .then((r) => { setNo(r.po_no ?? String(r.tool_no)); setNumberEdited(false) }).catch(() => {})
-  }, [toolType, editing, f.order_date])
+  }, [toolType, editing, f.order_date, repeatOf])
 
   useEffect(() => {
     if (editing || f.vendor_id || !choices.length) return
@@ -97,10 +115,17 @@ export default function OtherOrderForm({ toolType, id, orig }: { toolType: strin
     }
   }
 
+  // the ERP type-ahead: a job card fills the job number, the client, and the description (unless typed by hand)
+  function pickJob(h: ErpHit) {
+    const typed = f.description.trim() && f.description !== erpName
+    set({ job_code: h.job_no ?? f.job_code, client: h.client ?? f.client, ...(typed || !h.product ? {} : { description: h.product }) })
+    if (!typed && h.product) setErpName(h.product)
+  }
+
   async function save() {
     setError('')
     const body = {
-      tool_type: toolType, tool_no: isFoil ? null : num(no), number_edited: !isFoil && numberEdited,
+      tool_type: toolType, repeat_of: repeatOf, tool_no: isFoil ? null : repeatOf ?? num(no), number_edited: !isFoil && repeatOf == null && numberEdited,
       plant: f.plant, order_date: f.order_date, vendor_id: f.vendor_id, plan_date: (isFoil ? f.delivery_date : f.plan_date) || null,
       remarks: f.remarks, mis_numbers: [], job_code: f.job_code, client: f.client, product: null,
       ups: isFoil ? num(f.ups) : null, description: f.description,
@@ -128,9 +153,9 @@ export default function OtherOrderForm({ toolType, id, orig }: { toolType: strin
     isFoil && !num(f.quantity) && 'quantity', isFoil && !num(f.rate) && 'rate',
   ].filter(Boolean) as string[]
 
-  const txt = (key: keyof Form, label: string, props: Record<string, unknown> = {}) => (
+  const txt = (key: keyof Form, label: string, props: Record<string, unknown> = {}, required = false) => (
     <div>
-      <label className="label">{label}</label>
+      <label className="label">{label}{required && <Star />}</label>
       <input className="input" value={f[key]} onChange={(e) => set({ [key]: e.target.value } as Partial<Form>)} {...props} />
     </div>
   )
@@ -141,7 +166,11 @@ export default function OtherOrderForm({ toolType, id, orig }: { toolType: strin
         <div className="card grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
           <div>
             <label className="label">{isFoil ? 'PO number' : 'Order number'}</label>
-            {isFoil || editing ? <div className="py-1.5 font-semibold">{no}</div> : (
+            {repeatOf != null || repeatNo > 0 ? (
+              <div className="py-1.5 font-semibold">{no} (RPT {repeatNo})
+                {!editing && onChangeRepeat && <button className="ml-2 text-xs text-brand-600 hover:underline" onClick={onChangeRepeat}>change</button>}
+              </div>
+            ) : isFoil || editing ? <div className="py-1.5 font-semibold">{no}</div> : (
               <input className="input font-semibold" value={no} inputMode="numeric"
                 onChange={(e) => { setNo(e.target.value.replace(/\D/g, '')); setNumberEdited(true) }} />
             )}
@@ -154,23 +183,21 @@ export default function OtherOrderForm({ toolType, id, orig }: { toolType: strin
               {[...new Set([...(lists.plant ?? ['kolkata']), f.plant])].map((x) => <option key={x}>{x}</option>)}
             </select>
           </div>
-          {txt('order_date', 'Order date', { type: 'date' })}
+          {txt('order_date', 'Order date', { type: 'date' }, true)}
           {isFoil ? txt('delivery_date', 'Delivery date', { type: 'date' }) : txt('plan_date', 'Plan date', { type: 'date' })}
           <div className="sm:col-span-2">
-            <label className="label">Vendor</label>
+            <label className="label">Vendor<Star /></label>
             <select className="input" value={f.vendor_id} onChange={(e) => set({ vendor_id: e.target.value })}>
               <option value="">—</option>
               {choices.map((v) => <option key={v.id} value={v.id}>{v.name}{isFoil || v.rate_cards.includes(toolType) ? '' : ' (no rate card)'}</option>)}
             </select>
             {!choices.length && <p className="text-xs text-amber-700">No vendor supplies {TOOL_LABEL[toolType]}: tick it on the vendor (Vendors page).</p>}
           </div>
-          {txt('job_code', 'Job number', { placeholder: isFoil ? 'J01234_26_27' : 'J01234' })}
+          <ErpSearchInput field="job" label="Job number" placeholder={isFoil ? 'J01234_26_27' : 'J01234'} plant={f.plant} date={f.order_date}
+            value={f.job_code} onChange={(v) => set({ job_code: v })} onPick={pickJob} />
           <ClientInput plant={f.plant} value={f.client} onChange={(v) => set({ client: v })} />
-          <ErpFinder plant={f.plant} date={f.order_date} code={f.job_code} mis="" onPick={(j) => set({
-            job_code: j.status === 'sales_order' ? f.job_code : j.job_no, client: j.client ?? f.client, description: f.description || (j.job_name ?? ''),
-          })} />
           <div className="sm:col-span-2 md:col-span-4">
-            <ProductInput plant={f.plant} client={f.client} value={f.description} onChange={(v) => set({ description: v })}
+            <ProductInput plant={f.plant} client={f.client} value={f.description} onChange={(v) => set({ description: v })} required
               label={isFoil ? 'Job name (on the PO): pick the client\'s product or type' : 'Description (on the PO and in the register): pick the client\'s product or type'} />
           </div>
           {!isFoil && <>
@@ -185,9 +212,9 @@ export default function OtherOrderForm({ toolType, id, orig }: { toolType: strin
             {txt('foil_type', 'Foil type', { list: 'foil-types' })}
             {txt('foil_colour', 'Foil colour', { list: 'foil-colours' })}
             {txt('foil_description', 'Foil description')}
-            {txt('quantity', 'Quantity', { inputMode: 'numeric' })}
+            {txt('quantity', 'Quantity', { inputMode: 'numeric' }, true)}
             {txt('ups', 'Ups', { inputMode: 'numeric' })}
-            {txt('rate', 'Rate per impression (₹)', { inputMode: 'decimal' })}
+            {txt('rate', 'Rate per impression (₹)', { inputMode: 'decimal' }, true)}
             <div><label className="label">Amount</label><div className="py-1.5 font-semibold">{inr(foilAmount)}</div></div>
             <datalist id="foil-types">{['Gloss', 'Matt', 'Emboss', 'Holographic', 'Pigment'].map((x) => <option key={x} value={x} />)}</datalist>
             <datalist id="foil-colours">{['Gold', 'Silver', 'Copper', 'Rose Gold', 'Black', 'Red', 'Blue'].map((x) => <option key={x} value={x} />)}</datalist>
@@ -229,6 +256,7 @@ export default function OtherOrderForm({ toolType, id, orig }: { toolType: strin
 
         <div className="card space-y-2">
           {missing.length > 0 && <p className="text-sm text-slate-500">Still needed: {missing.join(', ')}</p>}
+          <p className="text-xs text-slate-500"><Star /> must be filled before saving</p>
           {error && <p className="rounded bg-red-50 p-2 text-sm text-red-700">{error}</p>}
           <button className="btn-primary w-full" disabled={!!busy || missing.length > 0} onClick={save}>
             {busy || (editing ? 'Save changes' : 'Save order')}

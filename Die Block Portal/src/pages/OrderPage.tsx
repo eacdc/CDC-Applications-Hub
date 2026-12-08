@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ddmmyyyy, del, get, inr, post, TOOL_LABEL, href } from '../api'
+import { ddmmyyyy, del, get, inr, post, TOOL_LABEL, REPEAT_TYPES, href } from '../api'
 import { useAuth } from '../auth'
 import { StatusBadge, toolNumber } from './Register'
 import PoCard from './PoCard'
@@ -60,8 +60,8 @@ function Actions({ o }: { o: Order }) {
   return (
     <div className="flex w-full flex-wrap items-center gap-2 md:ml-auto md:w-auto md:justify-end">
       {!locked && can('prepress') && <Link className="btn-ghost" to={`/orders/${o.id}/edit`}>Edit</Link>}
-      {o.tool_type === 'die' && o.tool_no != null && can('prepress') && (
-        <Link className="btn-ghost" to={`/orders/new?tool_type=die&repeat_of=${o.id}`}>Repeat this die</Link>
+      {REPEAT_TYPES.includes(o.tool_type) && o.tool_no != null && can('prepress') && (
+        <Link className="btn-ghost" to={`/orders/new?tool_type=${o.tool_type}&repeat_of=${o.id}`}>Repeat this {o.tool_type.endsWith('die') ? 'die' : 'block'}</Link>
       )}
       {!locked && can('prepress', 'coordinator') && (o.received
         ? <button className="btn-ghost" onClick={() => run('received', { received: false })}>Undo received</button>

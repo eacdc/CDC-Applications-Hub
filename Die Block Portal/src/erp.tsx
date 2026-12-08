@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ddmmyyyy, get, post } from './api'
 
@@ -50,8 +50,8 @@ export function ClientInput({ plant, value, onChange, label = 'Client' }: {
 }
 
 /** Product: the chosen client's products (ERP and earlier orders), or type a new one. Picking one with an MIS number passes it on. */
-export function ProductInput({ plant, client, value, onChange, onPick, label = 'Product name' }: {
-  plant: string; client: string; value: string; onChange: (v: string) => void; onPick?: (p: ErpProduct) => void; label?: string
+export function ProductInput({ plant, client, value, onChange, onPick, label = 'Product name', required }: {
+  plant: string; client: string; value: string; onChange: (v: string) => void; onPick?: (p: ErpProduct) => void; label?: string; required?: boolean
 }) {
   const id = useId()
   const c = client.trim()
@@ -61,7 +61,7 @@ export function ProductInput({ plant, client, value, onChange, onPick, label = '
   })
   return (
     <div>
-      <label className="label">{label}</label>
+      <label className="label">{label}{required && <span className="text-red-600"> *</span>}</label>
       <input className="input" list={id} value={value} autoComplete="off" placeholder={c ? 'Type or pick' : 'Pick the client first, or type'}
         onChange={(e) => {
           onChange(e.target.value)
@@ -99,42 +99,115 @@ function JobTable({ jobs, onPick }: { jobs: ErpJob[]; onPick?: (j: ErpJob) => vo
   )
 }
 
-/** On the order form: look a job up in the ERP by job code or MIS number, and fill the order from it. */
-export function ErpFinder({ plant, date, code, mis, onPick }: {
-  plant: string; date: string; code: string; mis: string; onPick: (j: ErpJob) => void
+/** A type-ahead hit: a product (MIS search) or a job card (job number search). */
+export type ErpHit = {
+  mis: string | null; product: string | null; client: string | null
+  job_no: string | null; job_date: string | null; job_status: 'open' | 'closed' | 'cancelled' | null
+  so_no: string | null; so_date: string | null
+}
+
+/** The part of the MIS box being typed: the text after the last comma. */
+export const lastToken = (v: string) => v.split(/[,&/]/).pop()!.trim()
+
+/**
+ * A box that looks the ERP up while typing (from the third character):
+ * field 'mis' lists the products whose MIS number starts with it, field 'job' the
+ * job cards whose number starts with it. Nothing listed means it is not in the ERP.
+ */
+export function ErpSearchInput({ field, plant, date, value, onChange, onPick, label, placeholder, required }: {
+  field: 'mis' | 'job'; plant: string; date: string; value: string; onChange: (v: string) => void
+  onPick: (h: ErpHit) => void; label: string; placeholder?: string; required?: boolean
 }) {
-  const [jobs, setJobs] = useState<ErpJob[] | null>(null)
-  const [msg, setMsg] = useState('')
+  const box = useRef<HTMLInputElement>(null)
+  const [open, setOpen] = useState(false)
+  const [hits, setHits] = useState<ErpHit[] | null>(null)
   const [busy, setBusy] = useState(false)
-  async function find() {
-    setBusy(true); setMsg(''); setJobs(null)
-    try {
-      const q = new URLSearchParams({ plant })
-      if (date) q.set('date', date)
-      if (code.trim()) q.set('code', code.trim())
-      else q.set('mis', mis)
-      const r = await get<ErpJob[]>(`/api/erp/jobs?${q}`)
-      setJobs(r)
-      if (!r.length) setMsg(code.trim() ? `No job card ${code} in the ERP for this year.` : 'No job card with this MIS number in the ERP.')
-    } catch (e) {
-      setMsg((e as Error).message)
-    } finally {
-      setBusy(false)
+  const [err, setErr] = useState('')
+  const [at, setAt] = useState(-1)
+  const [pos, setPos] = useState<{ left: number; top: number; width: number; maxHeight: number } | null>(null)
+  const q = field === 'mis' ? lastToken(value) : value.trim()
+  const ready = q.length >= 3
+
+  useEffect(() => {
+    setHits(null); setErr(''); setAt(-1)
+    if (!ready) return
+    let live = true
+    setBusy(true)
+    const t = setTimeout(() => {
+      const p = new URLSearchParams({ field, q, plant })
+      if (date) p.set('date', date)
+      get<ErpHit[]>(`/api/erp/search?${p}`)
+        .then((r) => { if (live) setHits(r) })
+        .catch((e) => { if (live) setErr((e as Error).message) })
+        .finally(() => { if (live) setBusy(false) })
+    }, 300)
+    return () => { live = false; clearTimeout(t); setBusy(false) }
+  }, [field, q, plant, date, ready])
+
+  // the list floats over the page (fixed), kept inside the screen
+  useEffect(() => {
+    if (!open) return
+    const place = () => {
+      const r = box.current?.getBoundingClientRect()
+      if (!r) return
+      const width = Math.min(Math.max(r.width, 448), window.innerWidth - 16)
+      setPos({ left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)), top: r.bottom + 4, width,
+        maxHeight: Math.max(160, Math.min(320, window.innerHeight - r.bottom - 12)) })
     }
+    place()
+    window.addEventListener('scroll', place, true)
+    window.addEventListener('resize', place)
+    return () => { window.removeEventListener('scroll', place, true); window.removeEventListener('resize', place) }
+  }, [open])
+
+  function pick(h: ErpHit) {
+    onPick(h)
+    setOpen(false)
   }
-  const can = !!(code.trim() || mis.trim())
+  const list = hits ?? []
   return (
-    <div className="sm:col-span-2 md:col-span-4">
-      <button type="button" className="btn-ghost" disabled={!can || busy} onClick={find}
-        title="Uses the job code if given, otherwise the MIS numbers">
-        {busy ? 'Looking in the ERP…' : 'Find job in ERP'}
-      </button>
-      {!can && <span className="ml-2 text-xs text-slate-500">Type a job code or MIS number first</span>}
-      {msg && <span className="ml-2 text-sm text-amber-700">{msg}</span>}
-      {jobs && jobs.length > 0 && (
-        <div className="mt-2 overflow-x-auto">
-          <JobTable jobs={jobs} onPick={(j) => { onPick(j); setJobs(null) }} />
-        </div>
+    <div>
+      <label className="label">{label}{required && <span className="text-red-600"> *</span>}</label>
+      <input ref={box} className="input" value={value} placeholder={placeholder} autoComplete="off"
+        inputMode={field === 'mis' ? 'numeric' : 'text'}
+        onChange={(e) => { onChange(e.target.value); setOpen(true) }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setOpen(false)
+          else if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setAt((i) => Math.min(i + 1, list.length - 1)) }
+          else if (e.key === 'ArrowUp') { e.preventDefault(); setAt((i) => Math.max(i - 1, 0)) }
+          else if (e.key === 'Enter' && open && list[at]) { e.preventDefault(); pick(list[at]) }
+        }} />
+      {ready && !busy && !err && hits && hits.length === 0 && (
+        <p className="text-xs text-red-700">{field === 'mis' ? `No MIS number starting ${q} in the ERP` : `No job card ${q} in the ERP (this year and last)`}</p>
+      )}
+      {ready && busy && <p className="text-xs text-slate-500">Looking in the ERP…</p>}
+      {err && <p className="text-xs text-amber-700">{err}</p>}
+      {!ready && q.length > 0 && <p className="text-xs text-slate-500">Type 3 or more characters to see the ERP's list</p>}
+      {open && pos && list.length > 0 && (
+        <ul className="fixed z-30 overflow-y-auto rounded-md border border-slate-300 bg-white text-sm shadow-lg"
+          style={{ left: pos.left, top: pos.top, width: pos.width, maxHeight: pos.maxHeight }}>
+          {list.map((h, i) => (
+            <li key={`${h.mis}-${h.job_no}-${h.client}-${h.product}-${i}`}
+              className={`cursor-pointer border-b border-slate-100 px-3 py-2 last:border-0 ${i === at ? 'bg-brand-600/10' : 'hover:bg-slate-100'}`}
+              onMouseDown={(e) => { e.preventDefault(); pick(h) }}>
+              <div className="flex flex-wrap items-baseline gap-x-2">
+                <span className="font-semibold">{field === 'mis' ? `MIS ${h.mis}` : h.job_no}</span>
+                <span>{h.product}</span>
+              </div>
+              <div className="text-xs text-slate-500">
+                {[h.client,
+                  field === 'job' && h.mis ? `MIS ${h.mis}` : '',
+                  field === 'job' ? `${ddmmyyyy(h.job_date)}${h.job_status === 'closed' ? ' · closed' : ''}` : '',
+                  field === 'mis' && h.so_no ? `sales order ${h.so_no} (${ddmmyyyy(h.so_date)}), job card not made yet` : '',
+                  field === 'mis' && h.job_no ? `last job card ${h.job_no} (${ddmmyyyy(h.job_date)})` : '',
+                  field === 'mis' && !h.job_no && !h.so_no ? 'no job card yet' : '',
+                ].filter(Boolean).join(' · ')}
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   )

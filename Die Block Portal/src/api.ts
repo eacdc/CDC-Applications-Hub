@@ -103,6 +103,8 @@ export const TOOL_LABEL: Record<string, string> = {
 export const PACKAGING_TYPES = ['die', 'emboss_block', 'foil_block']
 export const SQ_INCH_TYPES = ['com_die', 'com_emboss', 'com_foil', 'film']
 export const isPackaging = (t: string) => PACKAGING_TYPES.includes(t)
+/** Types that can be ordered again as a repeat, keeping the number (not films, not foil job work). */
+export const REPEAT_TYPES = ['die', 'emboss_block', 'foil_block', 'com_die', 'com_emboss', 'com_foil']
 export const TYPE_GROUPS: [string, string[]][] = [
   ['Packaging', PACKAGING_TYPES], ['Commercial', ['com_die', 'com_emboss', 'com_foil']], ['Other', ['film', 'foil_work']],
 ]
