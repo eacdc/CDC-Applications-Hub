@@ -125,7 +125,7 @@ export default function OrderPage() {
     ['Vendor', o.vendor_name],
     ['MIS numbers', (o.mis_numbers ?? []).join(', ')],
     ['Job code', o.job_code],
-    ['Sales order', o.so_no],
+    [/^UN-/i.test(o.so_no ?? '') ? 'Unordered no.' : 'Sales order', o.so_no],
     ['Filled in from', o.copied_from_code],
     ['Prepress FMS', o.fms_tool_id ? "Made from the FMS's Create PO: its tooling status follows this order" : null],
     ['Client', o.client],

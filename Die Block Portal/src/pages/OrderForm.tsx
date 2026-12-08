@@ -356,7 +356,7 @@ export default function OrderForm() {
 
       {fms && !editing && (
         <div className="card border-l-4 border-brand-600 text-sm">
-          <b>Prepress FMS:</b> {TOOL_LABEL[fms.tool_type]} for {fms.job_no ? <>job <b>{fms.job_no}</b></> : fms.so_no ? <>sales order <b>{fms.so_no}</b> (no job card yet)</> : 'a job with no number'}{fms.client ? ` · ${fms.client}` : ''}{fms.job_name ? ` · ${fms.job_name}` : ''}
+          <b>Prepress FMS:</b> {TOOL_LABEL[fms.tool_type]} for {fms.job_no ? <>job <b>{fms.job_no}</b></> : fms.so_no ? (/^UN-/i.test(fms.so_no) ? <>unordered job <b>{fms.so_no}</b> (not in the ERP yet)</> : <>sales order <b>{fms.so_no}</b> (no job card yet)</>) : 'a job with no number'}{fms.client ? ` · ${fms.client}` : ''}{fms.job_name ? ` · ${fms.job_name}` : ''}
           {fms.plan_date ? ` · plan ${ddmmyyyy(fms.plan_date)}` : ''}
           <div className="text-xs text-slate-500">Saving this order marks the tool Ordered in the FMS; it shows Received there once the order is received.</div>
         </div>
@@ -425,7 +425,7 @@ export default function OrderForm() {
                 value={f.mis} onChange={(v) => set({ mis: v })} onPick={pickMis} />
               <ErpSearchInput field="job" label="Job code" placeholder="1234-1" plant={f.plant} date={f.order_date}
                 value={f.job_code} onChange={(v) => set({ job_code: v })} onPick={pickJob} />
-              {txt('so_no', 'Sales order no. (if no job card yet)', { placeholder: 'SL01234_26_27' })}
+              {txt('so_no', 'Sales order / unordered no. (if no job card yet)', { placeholder: 'SL01234_26_27 or UN-004300' })}
               <ClientInput plant={f.plant} value={f.client} onChange={(v) => set({ client: v })} />
               <div className="sm:col-span-2">
                 <ProductInput plant={f.plant} client={f.client} value={f.product} onChange={(v) => set({ product: v })}
