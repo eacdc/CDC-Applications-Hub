@@ -14,7 +14,7 @@ const str = (v: unknown) => (v == null ? '' : String(v))
 const Star = () => <span className="text-red-600"> *</span>
 
 const EMPTY = {
-  plant: 'kolkata', order_date: localToday(), plan_date: '', vendor_id: '', job_code: '', client: '', description: '', remarks: '',
+  plant: 'kolkata', order_date: localToday(), plan_date: '', vendor_id: '', job_code: '', so_no: '', client: '', description: '', remarks: '',
   requested_by: '', sq_inch: '', sales_person: '', foil_type: 'Gloss', foil_colour: 'Gold', foil_description: '',
   quantity: '', ups: '1', rate: '', delivery_date: '',
 }
@@ -24,7 +24,7 @@ function fromOrder(o: any): Form {
   const s = o.spec ?? {}
   return {
     ...EMPTY, plant: o.plant ?? 'kolkata', order_date: o.order_date ?? localToday(), plan_date: o.plan_date ?? '', vendor_id: o.vendor_id ?? '',
-    job_code: o.job_code ?? '', client: o.client ?? '', description: o.description ?? '', remarks: o.remarks ?? '',
+    job_code: o.job_code ?? '', so_no: o.so_no ?? '', client: o.client ?? '', description: o.description ?? '', remarks: o.remarks ?? '',
     requested_by: s.requested_by ?? '', sq_inch: str(s.sq_inch), sales_person: s.sales_person ?? '', foil_type: s.foil_type ?? '',
     foil_colour: s.foil_colour ?? '', foil_description: s.foil_description ?? '', quantity: str(s.quantity), ups: str(o.ups ?? 1),
     rate: str(s.rate), delivery_date: s.delivery_date ?? '',
@@ -95,7 +95,7 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
   useEffect(() => {
     if (!fms || editing) return
     setF((x) => ({
-      ...x, plant: fms.plant || x.plant, job_code: fms.job_no ?? x.job_code, client: fms.client ?? x.client,
+      ...x, plant: fms.plant || x.plant, job_code: fms.job_no ?? '', so_no: fms.so_no ?? x.so_no, client: fms.client ?? x.client,
       description: fms.job_name ?? x.description, remarks: fms.remarks ?? x.remarks, requested_by: fms.username ?? x.requested_by,
       ...(isFoil ? { delivery_date: fms.plan_date ?? x.delivery_date } : { plan_date: fms.plan_date ?? x.plan_date }),
     }))
@@ -152,7 +152,7 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
     const body = {
       tool_type: toolType, repeat_of: repeatOf, tool_no: isFoil ? null : repeatOf ?? num(no), number_edited: !isFoil && repeatOf == null && numberEdited,
       plant: f.plant, order_date: f.order_date, vendor_id: f.vendor_id, plan_date: (isFoil ? f.delivery_date : f.plan_date) || null,
-      remarks: f.remarks, mis_numbers: [], job_code: f.job_code, client: f.client, product: null,
+      remarks: f.remarks, mis_numbers: [], job_code: f.job_code, so_no: f.so_no, client: f.client, product: null,
       ups: isFoil ? num(f.ups) : null, description: f.description,
       spec: isFoil
         ? { sales_person: f.sales_person, foil_type: f.foil_type, foil_colour: f.foil_colour, foil_description: f.foil_description,
@@ -225,6 +225,7 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
           </div>
           <ErpSearchInput field="job" label="Job number" placeholder={isFoil ? 'J01234_26_27' : 'J01234'} plant={f.plant} date={f.order_date}
             value={f.job_code} onChange={(v) => set({ job_code: v })} onPick={pickJob} />
+          {txt('so_no', 'Sales order no. (if no job card yet)', { placeholder: 'SL01234_26_27' })}
           <ClientInput plant={f.plant} value={f.client} onChange={(v) => set({ client: v })} />
           <div className="sm:col-span-2 md:col-span-4">
             <ProductInput plant={f.plant} client={f.client} value={f.description} onChange={(v) => set({ description: v })} required
