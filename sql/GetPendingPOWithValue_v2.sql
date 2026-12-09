@@ -170,9 +170,13 @@ BEGIN
     LEFT JOIN #LatestRate          lr
          ON lr.ItemID = ITD_PO.ItemID
 
-    /* Job identity: prefer the column on the detail row, else walk the contents chain */
+    /* Job identity: prefer the column on the detail row, else walk the contents chain.
+       RefJobBookingJobCardContentsID is NVARCHAR. A PO line raised for several jobs
+       can hold the IDs run together (PO04341_26_27: '28511285092851028477'), which
+       overflows BIGINT and killed the whole report. TRY_CONVERT leaves that line
+       without a job instead. */
     LEFT JOIN dbo.JobBookingJobCardContents JCC WITH (NOLOCK)
-         ON JCC.JobBookingJobCardContentsID = ITD_PO.RefJobBookingJobCardContentsID
+         ON JCC.JobBookingJobCardContentsID = TRY_CONVERT(BIGINT, ITD_PO.RefJobBookingJobCardContentsID)
     LEFT JOIN dbo.JobBookingJobCard         JEJ WITH (NOLOCK)
          ON JEJ.JobBookingID = ISNULL(NULLIF(ITD_PO.JobBookingID, 0), JCC.JobBookingID)
     LEFT JOIN dbo.LedgerMaster              LM_CL WITH (NOLOCK)
