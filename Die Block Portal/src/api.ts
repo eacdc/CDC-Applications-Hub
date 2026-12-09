@@ -94,6 +94,9 @@ export type RateCard = {
 }
 export type SettingsDoc = { tolerance_pct: number; lists: Record<string, string[]>; company: Record<string, string> }
 
+/** A plant as shown on screen: kolkata -> Kolkata (the saved value stays as it is). */
+export const plantName = (p: string | null | undefined) => String(p ?? '').replace(/\b[a-z]/g, (c) => c.toUpperCase())
+
 export const TOOL_LABEL: Record<string, string> = {
   die: 'Cutting die', emboss_block: 'Emboss block', foil_block: 'Foil block',
   com_die: 'Commercial die', com_emboss: 'Commercial emboss block', com_foil: 'Commercial foil block',
