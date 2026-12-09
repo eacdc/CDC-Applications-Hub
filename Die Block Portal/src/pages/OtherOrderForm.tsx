@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { get, inr, post, put, TOOL_LABEL, plantName, type SettingsDoc, type Vendor } from '../api'
+import { get, inr, post, put, TOOL_LABEL, plantName, dropOffsFor, dropOffAfter, type SettingsDoc, type Vendor } from '../api'
 import { ClientInput, ErpSearchInput, ProductInput, type ErpHit } from '../erp'
 import type { FmsTool } from './OrderForm'
 
@@ -13,8 +13,22 @@ const str = (v: unknown) => (v == null ? '' : String(v))
 /** A field that must be filled before saving. */
 const Star = () => <span className="text-red-600"> *</span>
 
+function DropOffSelect({ plant, value, onChange }: { plant: string; value: string; onChange: (v: string) => void }) {
+  const options = dropOffsFor(plant)
+  if (!options.length) return null
+  return (
+    <div>
+      <label className="label">Drop-off location{options.length > 1 && <Star />}</label>
+      <select className="input" value={value} disabled={options.length === 1} onChange={(e) => onChange(e.target.value)}>
+        {options.length > 1 && <option value="">— pick —</option>}
+        {options.map((x) => <option key={x} value={x}>{x}</option>)}
+      </select>
+    </div>
+  )
+}
+
 const EMPTY = {
-  plant: 'kolkata', order_date: localToday(), plan_date: '', vendor_id: '', job_code: '', so_no: '', client: '', description: '', remarks: '',
+  plant: 'kolkata', drop_off: '', order_date: localToday(), plan_date: '', vendor_id: '', job_code: '', so_no: '', client: '', description: '', remarks: '',
   requested_by: '', sq_inch: '', sales_person: '', foil_type: 'Gloss', foil_colour: 'Gold', foil_description: '',
   quantity: '', ups: '1', rate: '', delivery_date: '',
 }
@@ -23,7 +37,7 @@ type Form = typeof EMPTY
 function fromOrder(o: any): Form {
   const s = o.spec ?? {}
   return {
-    ...EMPTY, plant: o.plant ?? 'kolkata', order_date: o.order_date ?? localToday(), plan_date: o.plan_date ?? '', vendor_id: o.vendor_id ?? '',
+    ...EMPTY, plant: o.plant ?? 'kolkata', drop_off: o.drop_off ?? '', order_date: o.order_date ?? localToday(), plan_date: o.plan_date ?? '', vendor_id: o.vendor_id ?? '',
     job_code: o.job_code ?? '', so_no: o.so_no ?? '', client: o.client ?? '', description: o.description ?? '', remarks: o.remarks ?? '',
     requested_by: s.requested_by ?? '', sq_inch: str(s.sq_inch), sales_person: s.sales_person ?? '', foil_type: s.foil_type ?? '',
     foil_colour: s.foil_colour ?? '', foil_description: s.foil_description ?? '', quantity: str(s.quantity), ups: str(o.ups ?? 1),
@@ -76,7 +90,7 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
   useEffect(() => {
     if (repeatOf == null || editing) return
     get<any>(`/api/orders/repeat-source?tool_type=${toolType}&tool_no=${repeatOf}`).then((src) => {
-      setF({ ...fromOrder(src), order_date: localToday(), plan_date: '', delivery_date: '', remarks: '' })
+      setF({ ...fromOrder(src), order_date: localToday(), plan_date: '', delivery_date: '', remarks: '', drop_off: dropOffAfter(src.plant, '') })
       setNo(String(repeatOf))
       setRepeatNo(src.next_repeat_no)
     }).catch((e) => setError(e.message))
@@ -86,7 +100,7 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
   useEffect(() => {
     if (!copyFrom || editing) return
     get<any>(`/api/orders/${copyFrom}`).then((src) => {
-      setF({ ...fromOrder(src), order_date: localToday(), plan_date: '', delivery_date: '', remarks: '' })
+      setF({ ...fromOrder(src), order_date: localToday(), plan_date: '', delivery_date: '', remarks: '', drop_off: dropOffAfter(src.plant, '') })
       setCopiedCode(src.order_code)
     }).catch((e) => setError(e.message))
   }, [copyFrom, editing])
@@ -151,7 +165,7 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
     setError('')
     const body = {
       tool_type: toolType, repeat_of: repeatOf, tool_no: isFoil ? null : repeatOf ?? num(no), number_edited: !isFoil && repeatOf == null && numberEdited,
-      plant: f.plant, order_date: f.order_date, vendor_id: f.vendor_id, plan_date: (isFoil ? f.delivery_date : f.plan_date) || null,
+      plant: f.plant, drop_off: f.drop_off || null, order_date: f.order_date, vendor_id: f.vendor_id, plan_date: (isFoil ? f.delivery_date : f.plan_date) || null,
       remarks: f.remarks, mis_numbers: [], job_code: f.job_code, so_no: f.so_no, client: f.client, product: null,
       ups: isFoil ? num(f.ups) : null, description: f.description,
       spec: isFoil
@@ -177,7 +191,14 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
   const missing = [
     !f.vendor_id && 'vendor', !f.order_date && 'order date', f.description.trim().length < 3 && (isFoil ? 'job name' : 'description'),
     isFoil && !num(f.quantity) && 'quantity', isFoil && !num(f.rate) && 'rate',
+    dropOffsFor(f.plant).length > 1 && !f.drop_off && !(editing && orig && !orig.drop_off) && 'drop-off location',
   ].filter(Boolean) as string[]
+
+  // a plant with one drop-off location fills it in; a plant change clears one the new plant does not have
+  useEffect(() => {
+    const d = dropOffAfter(f.plant, f.drop_off)
+    if (d !== f.drop_off) set({ drop_off: d })
+  }, [f.plant]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const txt = (key: keyof Form, label: string, props: Record<string, unknown> = {}, required = false) => (
     <div>
@@ -213,6 +234,7 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
               {[...new Set([...(lists.plant ?? ['kolkata']), f.plant])].map((x) => <option key={x} value={x}>{plantName(x)}</option>)}
             </select>
           </div>
+          <DropOffSelect plant={f.plant} value={f.drop_off} onChange={(v) => set({ drop_off: v })} />
           {txt('order_date', 'Order date', { type: 'date' }, true)}
           {isFoil ? txt('delivery_date', 'Delivery date', { type: 'date' }) : txt('plan_date', 'Plan date', { type: 'date' })}
           <div className="sm:col-span-2">

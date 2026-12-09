@@ -121,6 +121,7 @@ export default function OrderPage() {
     ['PO number', o.po_no],
     ['Tool type', TOOL_LABEL[o.tool_type]],
     ['Plant', plantName(o.plant)],
+    ['Drop-off location', o.drop_off],
     ['Order date', ddmmyyyy(o.order_date)],
     ['Vendor', o.vendor_name],
     ['MIS numbers', (o.mis_numbers ?? []).join(', ')],
