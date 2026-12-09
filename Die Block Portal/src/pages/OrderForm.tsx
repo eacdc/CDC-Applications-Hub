@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { get, inr, post, put, TOOL_LABEL, TYPE_GROUPS, canRepeat, isPackaging, ddmmyyyy, type SettingsDoc, type Vendor, href } from '../api'
+import { get, inr, post, put, TOOL_LABEL, TYPE_GROUPS, plantName, canRepeat, isPackaging, ddmmyyyy, type SettingsDoc, type Vendor, href } from '../api'
 import OtherOrderForm from './OtherOrderForm'
 import { toolNumber } from './Register'
 import { ClientInput, ErpSearchInput, ProductInput, jobNumber, type ErpHit } from '../erp'
@@ -329,12 +329,12 @@ export default function OrderForm() {
     !isDie && (!f.width_cm || !f.height_cm) && main && 'size',
   ].filter(Boolean) as string[]
 
-  const sel = (key: keyof Form, list: string[] | undefined, label: string) => (
+  const sel = (key: keyof Form, list: string[] | undefined, label: string, show: (x: string) => string = (x) => x) => (
     <div>
       <label className="label">{label}</label>
       <select className="input" value={f[key] as string} onChange={(e) => set({ [key]: e.target.value } as Partial<Form>)}>
         <option value="">—</option>
-        {[...new Set([...(list ?? []), ...(f[key] ? [f[key] as string] : [])])].map((x) => <option key={x}>{x}</option>)}
+        {[...new Set([...(list ?? []), ...(f[key] ? [f[key] as string] : [])])].map((x) => <option key={x} value={x}>{show(x)}</option>)}
       </select>
     </div>
   )
@@ -411,7 +411,7 @@ export default function OrderForm() {
                 )}
                 {numberEdited && !editing && <p className="text-xs text-amber-700">Typed by hand; must not be in use</p>}
               </div>
-              {sel('plant', lists.plant, 'Plant')}
+              {sel('plant', lists.plant, 'Plant', plantName)}
               {txt('order_date', 'Order date', { type: 'date' }, true)}
               {txt('plan_date', 'Plan date', { type: 'date' })}
               <div className="sm:col-span-2">

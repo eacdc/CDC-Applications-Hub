@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { get, inr, post, put, TOOL_LABEL, type SettingsDoc, type Vendor } from '../api'
+import { get, inr, post, put, TOOL_LABEL, plantName, type SettingsDoc, type Vendor } from '../api'
 import { ClientInput, ErpSearchInput, ProductInput, type ErpHit } from '../erp'
 import type { FmsTool } from './OrderForm'
 
@@ -210,7 +210,7 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
           <div>
             <label className="label">Plant</label>
             <select className="input" value={f.plant} onChange={(e) => set({ plant: e.target.value })}>
-              {[...new Set([...(lists.plant ?? ['kolkata']), f.plant])].map((x) => <option key={x}>{x}</option>)}
+              {[...new Set([...(lists.plant ?? ['kolkata']), f.plant])].map((x) => <option key={x} value={x}>{plantName(x)}</option>)}
             </select>
           </div>
           {txt('order_date', 'Order date', { type: 'date' }, true)}

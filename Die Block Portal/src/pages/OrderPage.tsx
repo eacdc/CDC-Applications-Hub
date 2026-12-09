@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ddmmyyyy, del, get, inr, post, TOOL_LABEL, REPEAT_TYPES, href } from '../api'
+import { ddmmyyyy, del, get, inr, post, TOOL_LABEL, REPEAT_TYPES, href, plantName } from '../api'
 import { useAuth } from '../auth'
 import { StatusBadge, toolNumber } from './Register'
 import PoCard from './PoCard'
@@ -120,7 +120,7 @@ export default function OrderPage() {
     ['Order code', <span className="font-mono">{o.order_code}</span>],
     ['PO number', o.po_no],
     ['Tool type', TOOL_LABEL[o.tool_type]],
-    ['Plant', o.plant],
+    ['Plant', plantName(o.plant)],
     ['Order date', ddmmyyyy(o.order_date)],
     ['Vendor', o.vendor_name],
     ['MIS numbers', (o.mis_numbers ?? []).join(', ')],
