@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { get, inr, post, put, TOOL_LABEL, TYPE_GROUPS, plantName, canRepeat, isPackaging, ddmmyyyy, type SettingsDoc, type Vendor, href } from '../api'
+import { get, inr, post, put, TOOL_LABEL, TYPE_GROUPS, plantName, dropOffsFor, dropOffAfter, canRepeat, isPackaging, ddmmyyyy, type SettingsDoc, type Vendor, href } from '../api'
 import OtherOrderForm from './OtherOrderForm'
 import { toolNumber } from './Register'
 import { ClientInput, ErpSearchInput, ProductInput, jobNumber, type ErpHit } from '../erp'
@@ -26,8 +26,22 @@ const days = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) /
 /** A field that must be filled before saving. */
 const Star = () => <span className="text-red-600"> *</span>
 
+function DropOffSelect({ plant, value, onChange }: { plant: string; value: string; onChange: (v: string) => void }) {
+  const options = dropOffsFor(plant)
+  if (!options.length) return null
+  return (
+    <div>
+      <label className="label">Drop-off location{options.length > 1 && <Star />}</label>
+      <select className="input" value={value} disabled={options.length === 1} onChange={(e) => onChange(e.target.value)}>
+        {options.length > 1 && <option value="">— pick —</option>}
+        {options.map((x) => <option key={x} value={x}>{x}</option>)}
+      </select>
+    </div>
+  )
+}
+
 const EMPTY = {
-  plant: 'kolkata', order_date: localToday(), vendor_id: '', plan_date: '', remarks: '',
+  plant: 'kolkata', drop_off: '', order_date: localToday(), vendor_id: '', plan_date: '', remarks: '',
   mis: '', job_code: '', so_no: '', client: '', product: '', ups: '', ups_mixed: false,
   l: '', b: '', h: '',
   board: '', machine: '', wood_size: '', pertinax: 'NO', nick: 'NO', emboss: 'NO', attached: 'PDF',
@@ -61,7 +75,7 @@ function fromOrder(o: any): Form {
   const str = (v: unknown) => (v == null ? '' : String(v))
   return {
     ...EMPTY,
-    plant: o.plant ?? 'kolkata', vendor_id: o.vendor_id ?? '', remarks: o.remarks ?? '',
+    plant: o.plant ?? 'kolkata', drop_off: o.drop_off ?? '', vendor_id: o.vendor_id ?? '', remarks: o.remarks ?? '',
     plan_date: o.plan_date ?? '', order_date: o.order_date ?? localToday(),
     mis: (o.mis_numbers ?? []).join(', '), job_code: o.job_code ?? '', so_no: o.so_no ?? '', client: o.client ?? '', product: o.product ?? '',
     ups: str(o.ups), ups_mixed: !!o.ups_mixed,
@@ -210,7 +224,8 @@ export default function OrderForm() {
       setRepeatOf(dieNo)
       setRepeatNo(src.next_repeat_no)
       setToolNo(String(dieNo))
-      setF({ ...fromOrder(src), order_date: localToday(), plan_date: '', remarks: '' })
+      // a repeat goes where it is picked now, not where the last one went
+      setF({ ...fromOrder(src), order_date: localToday(), plan_date: '', remarks: '', drop_off: dropOffAfter(src.plant, '') })
       setDesc(src.description)
       setDescEdited(true)
       setMain(uploadFromOrder(src))
@@ -295,7 +310,7 @@ export default function OrderForm() {
     const body = {
       tool_type: toolType, repeat_of: mode === 'repeat' && !editing ? repeatOf : null,
       tool_no: num(toolNo), number_edited: numberEdited,
-      plant: f.plant, order_date: f.order_date, vendor_id: f.vendor_id, plan_date: f.plan_date || null,
+      plant: f.plant, drop_off: f.drop_off || null, order_date: f.order_date, vendor_id: f.vendor_id, plan_date: f.plan_date || null,
       remarks: f.remarks, mis_numbers: f.mis ? [f.mis] : [], job_code: f.job_code, so_no: f.so_no, client: f.client, product: f.product,
       ups: num(f.ups), ups_mixed: f.ups_mixed,
       dimension_mm: isDie && f.l && f.b ? { l: num(f.l), b: num(f.b), h: num(f.h) } : null,
@@ -320,10 +335,17 @@ export default function OrderForm() {
     }
   }
 
+  // a plant with one drop-off location fills it in; a plant change clears one the new plant does not have
+  useEffect(() => {
+    const d = dropOffAfter(f.plant, f.drop_off)
+    if (d !== f.drop_off) set({ drop_off: d })
+  }, [f.plant]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const m = main?.measurement
   const isDie = toolType === 'die'
   const missing = [
     !f.vendor_id && 'vendor', !f.order_date && 'order date', !main && !orig?.legacy && 'main PDF',
+    dropOffsFor(f.plant).length > 1 && !f.drop_off && !(editing && orig && !orig.drop_off) && 'drop-off location',
     desc.trim().length < 3 && 'description',
     isDie && !f.total_in && main && 'rule length',
     !isDie && (!f.width_cm || !f.height_cm) && main && 'size',
@@ -412,6 +434,7 @@ export default function OrderForm() {
                 {numberEdited && !editing && <p className="text-xs text-amber-700">Typed by hand; must not be in use</p>}
               </div>
               {sel('plant', lists.plant, 'Plant', plantName)}
+              <DropOffSelect plant={f.plant} value={f.drop_off} onChange={(v) => set({ drop_off: v })} />
               {txt('order_date', 'Order date', { type: 'date' }, true)}
               {txt('plan_date', 'Plan date', { type: 'date' })}
               <div className="sm:col-span-2">

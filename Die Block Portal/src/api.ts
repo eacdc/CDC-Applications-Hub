@@ -97,6 +97,15 @@ export type SettingsDoc = { tolerance_pct: number; lists: Record<string, string[
 /** A plant as shown on screen: kolkata -> Kolkata (the saved value stays as it is). */
 export const plantName = (p: string | null | undefined) => String(p ?? '').replace(/\b[a-z]/g, (c) => c.toUpperCase())
 
+/** Where the vendor drops the tool off, by plant (the server checks the same list). */
+export const DROP_OFFS: Record<string, string[]> = { kolkata: ['Panchla', 'Tangra'], ahmedabad: ['Ahmedabad'] }
+export const dropOffsFor = (plant: string | null | undefined) => DROP_OFFS[String(plant ?? '').trim().toLowerCase()] ?? []
+/** The drop-off to keep for a plant: its only one, the current one if it is still allowed, else none (to be picked). */
+export function dropOffAfter(plant: string | null | undefined, current: string) {
+  const o = dropOffsFor(plant)
+  return o.length === 1 ? o[0] : o.includes(current) ? current : ''
+}
+
 export const TOOL_LABEL: Record<string, string> = {
   die: 'Cutting die', emboss_block: 'Emboss block', foil_block: 'Foil block',
   com_die: 'Commercial die', com_emboss: 'Commercial emboss block', com_foil: 'Commercial foil block',
