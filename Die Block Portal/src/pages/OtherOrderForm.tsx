@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { get, inr, post, put, TOOL_LABEL, plantName, dropOffsFor, dropOffAfter, type SettingsDoc, type Vendor } from '../api'
 import { ClientInput, ErpSearchInput, ProductInput, type ErpHit } from '../erp'
 import type { FmsTool } from './OrderForm'
+import { useAuth } from '../auth'
 
 type Estimate = { available: boolean; total: number | null; warnings: string[]; lines: { label: string; qty: number; unit: string; rate: number; amount: number }[] }
 
@@ -52,12 +53,14 @@ function fromOrder(o: any): Form {
  * repeatOf: a commercial die, block or film ordered again; it keeps its number.
  * copyFrom: an old foil job work PO (its id) to fill a new PO in from.
  * fms: the Prepress FMS job this order is made for (its Create PO link).
+ * Requested by starts as the person signed in to the portal (also on repeats and copies).
  */
 export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, copyFrom = null, fms = null, onChangeRepeat }: {
   toolType: string; id?: string; orig?: any; repeatOf?: number | null; copyFrom?: string | null; fms?: FmsTool | null
   onChangeRepeat?: () => void
 }) {
   const nav = useNavigate()
+  const me = useAuth().user?.name ?? ''
   const qc = useQueryClient()
   const editing = !!id
   const isFoil = toolType === 'foil_work'
@@ -90,27 +93,33 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
   useEffect(() => {
     if (repeatOf == null || editing) return
     get<any>(`/api/orders/repeat-source?tool_type=${toolType}&tool_no=${repeatOf}`).then((src) => {
-      setF({ ...fromOrder(src), order_date: localToday(), plan_date: '', delivery_date: '', remarks: '', drop_off: dropOffAfter(src.plant, '') })
+      setF({ ...fromOrder(src), order_date: localToday(), plan_date: '', delivery_date: '', remarks: '', drop_off: dropOffAfter(src.plant, ''), requested_by: me })
       setNo(String(repeatOf))
       setRepeatNo(src.next_repeat_no)
     }).catch((e) => setError(e.message))
-  }, [repeatOf, toolType, editing])
+  }, [repeatOf, toolType, editing]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // foil job work ordered again: a new PO filled in from the old one
   useEffect(() => {
     if (!copyFrom || editing) return
     get<any>(`/api/orders/${copyFrom}`).then((src) => {
-      setF({ ...fromOrder(src), order_date: localToday(), plan_date: '', delivery_date: '', remarks: '', drop_off: dropOffAfter(src.plant, '') })
+      setF({ ...fromOrder(src), order_date: localToday(), plan_date: '', delivery_date: '', remarks: '', drop_off: dropOffAfter(src.plant, ''), requested_by: me })
       setCopiedCode(src.order_code)
     }).catch((e) => setError(e.message))
-  }, [copyFrom, editing])
+  }, [copyFrom, editing]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // a new order is requested by whoever is signed in here (typed over if someone else asked for it)
+  useEffect(() => {
+    if (editing || !me) return
+    setF((x) => (x.requested_by ? x : { ...x, requested_by: me }))
+  }, [me, editing])
 
   // Create PO from the Prepress FMS: the job's details
   useEffect(() => {
     if (!fms || editing) return
     setF((x) => ({
       ...x, plant: fms.plant || x.plant, job_code: fms.job_no ?? '', so_no: fms.so_no ?? x.so_no, client: fms.client ?? x.client,
-      description: fms.job_name ?? x.description, remarks: fms.remarks ?? x.remarks, requested_by: fms.username ?? x.requested_by,
+      description: fms.job_name ?? x.description, remarks: fms.remarks ?? x.remarks,
       ...(isFoil ? { delivery_date: fms.plan_date ?? x.delivery_date } : { plan_date: fms.plan_date ?? x.plan_date }),
     }))
     if (fms.job_name) setErpName(fms.job_name)
