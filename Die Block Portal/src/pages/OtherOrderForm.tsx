@@ -5,6 +5,7 @@ import { get, inr, post, put, TOOL_LABEL, plantName, dropOffsFor, dropOffAfter, 
 import { ClientInput, ErpSearchInput, ProductInput, type ErpHit } from '../erp'
 import type { FmsTool } from './OrderForm'
 import { useAuth } from '../auth'
+import { AREAS, UnitInput, UnitPicker, useUnit, alsoIn } from '../units'
 
 type Estimate = { available: boolean; total: number | null; warnings: string[]; lines: { label: string; qty: number; unit: string; rate: number; amount: number }[] }
 
@@ -61,6 +62,7 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
 }) {
   const nav = useNavigate()
   const me = useAuth().user?.name ?? ''
+  const [areaUnit, setAreaUnit] = useUnit('sq in') // shown and typed in; saved in sq inches
   const qc = useQueryClient()
   const editing = !!id
   const isFoil = toolType === 'foil_work'
@@ -264,7 +266,10 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
           </div>
           {!isFoil && <>
             {txt('requested_by', 'Requested by')}
-            {txt('sq_inch', 'Area (sq inch)', { inputMode: 'decimal', placeholder: 'if known' })}
+            <div>
+              <label className="label">Area <UnitPicker units={AREAS} value={areaUnit} onChange={setAreaUnit} /></label>
+              <UnitInput value={f.sq_inch} base="sq in" unit={areaUnit} placeholder="if known" onChange={(v) => set({ sq_inch: v })} />
+            </div>
           </>}
         </div>
 
@@ -306,7 +311,7 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
             {est && (est.available ? (
               <table className="tbl"><tbody>
                 {est.lines.map((l) => (
-                  <tr key={l.label}><td>{l.label}<div className="text-xs text-slate-500">{l.qty} {l.unit} × {inr(l.rate)}</div></td>
+                  <tr key={l.label}><td>{l.label}<div className="text-xs text-slate-500">{l.qty} {l.unit} × {inr(l.rate)}{alsoIn(l.qty, l.unit, areaUnit)}</div></td>
                     <td className="text-right">{inr(l.amount)}</td></tr>
                 ))}
                 <tr className="font-semibold"><td>Total before GST</td><td className="text-right">{inr(est.total)}</td></tr>

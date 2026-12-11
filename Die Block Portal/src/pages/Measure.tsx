@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { get, inr, post, PACKAGING_LABEL, type SettingsDoc, type Vendor, href } from '../api'
+import { UnitInput, UnitPicker, alsoIn, showSize, squared, useUnit } from '../units'
 
 type Measurement = Record<string, number | string | null | string[]> & { method: string; warnings: string[] }
 type Estimate = {
@@ -21,6 +22,8 @@ export default function MeasurePage() {
   const [fig, setFig] = useState<Record<string, string>>({})
   const [vendorId, setVendorId] = useState('')
   const [est, setEst] = useState<Estimate | null>(null)
+  const [ruleUnit, setRuleUnit] = useUnit('in')
+  const [sizeUnit, setSizeUnit] = useUnit('cm')
 
   const vendors = useQuery({ queryKey: ['vendors'], queryFn: () => get<Vendor[]>('/api/vendors') })
   const settings = useQuery({ queryKey: ['settings'], queryFn: () => get<SettingsDoc>('/api/settings') })
@@ -64,10 +67,11 @@ export default function MeasurePage() {
 
   const m = res?.measurement
   const fields = toolType === 'die'
-    ? [['total_in', 'Total rule (in)'], ['perforation_in', 'Of which perforation (in)']]
+    ? [['total_in', 'Total rule'], ['perforation_in', 'Of which perforation']]
     : toolType === 'foil_block'
-      ? [['width_cm', 'Block width (cm)'], ['height_cm', 'Block height (cm)'], ['pieces', 'Pieces']]
-      : [['width_cm', 'Artwork width (cm)'], ['height_cm', 'Artwork height (cm)']]
+      ? [['width_cm', 'Block width'], ['height_cm', 'Block height'], ['pieces', 'Pieces']]
+      : [['width_cm', 'Artwork width'], ['height_cm', 'Artwork height']]
+  const ruleRow = (k: string) => showSize(m?.[k], 'in', ruleUnit)
 
   return (
     <div className="space-y-4">
@@ -100,17 +104,18 @@ export default function MeasurePage() {
               <p className="text-xs text-slate-500">
                 Method: {m.method} · page {m.page_w_mm} × {m.page_h_mm} mm
               </p>
+              <p className="text-xs text-slate-500">Show in <UnitPicker value={toolType === 'die' ? ruleUnit : sizeUnit} onChange={toolType === 'die' ? setRuleUnit : setSizeUnit} /></p>
               {toolType === 'die' ? (
                 <table className="tbl">
                   <tbody>
-                    <tr><td>Cuts layer</td><td className="text-right">{m.cuts_layer_in} in</td></tr>
-                    <tr><td>Creases layer</td><td className="text-right">{m.creases_layer_in} in</td></tr>
-                    <tr><td>Of which perforation</td><td className="text-right">{m.perforation_in} in</td></tr>
-                    <tr className="font-semibold"><td>Total</td><td className="text-right">{m.total_in} in</td></tr>
+                    <tr><td>Cuts layer</td><td className="text-right">{ruleRow('cuts_layer_in')}</td></tr>
+                    <tr><td>Creases layer</td><td className="text-right">{ruleRow('creases_layer_in')}</td></tr>
+                    <tr><td>Of which perforation</td><td className="text-right">{ruleRow('perforation_in')}</td></tr>
+                    <tr className="font-semibold"><td>Total</td><td className="text-right">{ruleRow('total_in')}</td></tr>
                   </tbody>
                 </table>
               ) : (
-                <p>{m.width_mm ?? '?'} × {m.height_mm ?? '?'} mm{m.pieces ? `, ${m.pieces} pcs` : ''}</p>
+                <p>{m.width_mm == null ? '?' : showSize(m.width_mm, 'mm', sizeUnit)} × {m.height_mm == null ? '?' : showSize(m.height_mm, 'mm', sizeUnit)}{m.pieces ? `, ${m.pieces} pcs` : ''}</p>
               )}
               {m.warnings.map((w) => <p key={w} className="rounded bg-amber-50 p-2 text-amber-800">{w}</p>)}
             </div>
@@ -130,8 +135,12 @@ export default function MeasurePage() {
               <div className="grid grid-cols-2 gap-2">
                 {fields.map(([k, label]) => (
                   <div key={k}>
-                    <label className="label">{label}</label>
-                    <input className="input" value={fig[k] ?? ''} onChange={(e) => setFig({ ...fig, [k]: e.target.value })} />
+                    <label className="label">{label}{k !== 'pieces' && (k.endsWith('_in')
+                      ? <UnitPicker value={ruleUnit} onChange={setRuleUnit} /> : <UnitPicker value={sizeUnit} onChange={setSizeUnit} />)}</label>
+                    {k === 'pieces'
+                      ? <input className="input" value={fig[k] ?? ''} onChange={(e) => setFig({ ...fig, [k]: e.target.value })} />
+                      : <UnitInput value={fig[k] ?? ''} base={k.endsWith('_in') ? 'in' : 'cm'} unit={k.endsWith('_in') ? ruleUnit : sizeUnit}
+                          onChange={(x) => setFig((y) => ({ ...y, [k]: x }))} />}
                   </div>
                 ))}
                 {toolType === 'die' && (
@@ -150,7 +159,7 @@ export default function MeasurePage() {
                     <tbody>
                       {est.lines.map((l) => (
                         <tr key={l.label}>
-                          <td>{l.label}<div className="text-xs text-slate-500">{l.qty} {l.unit} × {inr(l.rate)}</div></td>
+                          <td>{l.label}<div className="text-xs text-slate-500">{l.qty} {l.unit} × {inr(l.rate)}{alsoIn(l.qty, l.unit, toolType === 'die' ? ruleUnit : squared(sizeUnit))}</div></td>
                           <td className="text-right">{inr(l.amount)}</td>
                         </tr>
                       ))}
