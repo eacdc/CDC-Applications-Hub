@@ -183,13 +183,6 @@ export default function OrderForm() {
   }, [toolType, mode, editing])
 
   useEffect(() => {
-    if (editing || f.vendor_id || !choices.length) return
-    const withCard = choices.find((v) => v.rate_cards.includes(toolType))
-    set({ vendor_id: withCard?.id ?? choices[0].id })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [choices.length, toolType])
-
-  useEffect(() => {
     if (!lists.machine || f.machine || editing) return
     set({ machine: lists.machine[0], wood_size: lists.wood_size?.[0] ?? '', board: lists.board?.[0] ?? '' })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -229,8 +222,8 @@ export default function OrderForm() {
       setRepeatOf(dieNo)
       setRepeatNo(src.next_repeat_no)
       setToolNo(String(dieNo))
-      // a repeat goes where it is picked now, not where the last one went
-      setF({ ...fromOrder(src), order_date: localToday(), plan_date: '', remarks: '', drop_off: dropOffAfter(src.plant, '') })
+      // a repeat goes where it is picked now, not where the last one went; the vendor is picked every time
+      setF({ ...fromOrder(src), order_date: localToday(), plan_date: '', remarks: '', drop_off: dropOffAfter(src.plant, ''), vendor_id: '' })
       setDesc(src.description)
       setDescEdited(true)
       setMain(uploadFromOrder(src))
@@ -405,7 +398,7 @@ export default function OrderForm() {
               <button className={mode === 'new' ? 'btn-primary' : 'btn-ghost'} onClick={() => {
                 if (mode === 'new') return
                 setMode('new'); setRepeatOf(null); setCopyOf(null); setRepeatNo(0); setDescEdited(false); setMain(null)
-                setF({ ...EMPTY, vendor_id: f.vendor_id, machine: f.machine, wood_size: f.wood_size, board: f.board })
+                setF({ ...EMPTY, machine: f.machine, wood_size: f.wood_size, board: f.board })
               }}>New {isDie ? 'die' : 'order'}</button>
               <button className={mode === 'repeat' ? 'btn-primary' : 'btn-ghost'} onClick={() => { setMode('repeat'); setRepeatOf(null); setCopyOf(null) }}>Repeat</button>
             </div>

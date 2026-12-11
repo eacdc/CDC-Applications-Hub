@@ -95,7 +95,7 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
   useEffect(() => {
     if (repeatOf == null || editing) return
     get<any>(`/api/orders/repeat-source?tool_type=${toolType}&tool_no=${repeatOf}`).then((src) => {
-      setF({ ...fromOrder(src), order_date: localToday(), plan_date: '', delivery_date: '', remarks: '', drop_off: dropOffAfter(src.plant, ''), requested_by: me })
+      setF({ ...fromOrder(src), order_date: localToday(), plan_date: '', delivery_date: '', remarks: '', drop_off: dropOffAfter(src.plant, ''), requested_by: me, vendor_id: '' })
       setNo(String(repeatOf))
       setRepeatNo(src.next_repeat_no)
     }).catch((e) => setError(e.message))
@@ -105,7 +105,7 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
   useEffect(() => {
     if (!copyFrom || editing) return
     get<any>(`/api/orders/${copyFrom}`).then((src) => {
-      setF({ ...fromOrder(src), order_date: localToday(), plan_date: '', delivery_date: '', remarks: '', drop_off: dropOffAfter(src.plant, ''), requested_by: me })
+      setF({ ...fromOrder(src), order_date: localToday(), plan_date: '', delivery_date: '', remarks: '', drop_off: dropOffAfter(src.plant, ''), requested_by: me, vendor_id: '' })
       setCopiedCode(src.order_code)
     }).catch((e) => setError(e.message))
   }, [copyFrom, editing]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -133,12 +133,6 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
     get<{ tool_no: number; po_no?: string }>(`/api/orders/next-number?tool_type=${toolType}&date=${f.order_date || localToday()}`)
       .then((r) => { setNo(r.po_no ?? String(r.tool_no)); setNumberEdited(false) }).catch(() => {})
   }, [toolType, editing, f.order_date, repeatOf])
-
-  useEffect(() => {
-    if (editing || f.vendor_id || !choices.length) return
-    set({ vendor_id: (choices.find((v) => v.rate_cards.includes(toolType)) ?? choices[0]).id })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [choices.length, toolType])
 
   // tentative value: square inches x the vendor's rate card; foil job work: quantity x ups x rate
   const foilAmount = isFoil && num(f.quantity) && num(f.rate) ? Math.round(num(f.quantity)! * (num(f.ups) || 1) * num(f.rate)! * 100) / 100 : null
