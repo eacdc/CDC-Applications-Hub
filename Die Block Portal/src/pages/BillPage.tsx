@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ddmmyyyy, get, inr, post, put, href } from '../api'
 import { useAuth } from '../auth'
-import { BillBadge } from './Bills'
+import { BillBadge, ReadBadge, WAITING } from './Bills'
 
 type Item = { label: string; qty: number | null; unit: string | null; rate: number | null; amount: number | null; size_cm: number[] | null; code?: string | null }
 type Line = {
@@ -23,6 +23,7 @@ type Bill = {
   checks: Check[]; notes: string[]; extraction: { error: string | null; model: string | null } | null
   orders: Record<string, OrderBrief>; candidate_ids: string[]; uploaded_by: string; uploaded_by_name?: string
   confirmed_by_name?: string; approved_by_name?: string; rejected_reason?: string; vendor_name_on_bill?: string
+  read_state: string; queue_position: number | null
 }
 type Form = {
   invoice_no: string; invoice_date: string; po_numbers: string; lines: Line[]
@@ -58,7 +59,11 @@ export default function BillPage() {
   const { id } = useParams()
   const { user, can } = useAuth()
   const qc = useQueryClient()
-  const q = useQuery({ queryKey: ['bill', id], queryFn: () => get<Bill>(`/api/invoices/${id}`) })
+  const q = useQuery({
+    queryKey: ['bill', id], queryFn: () => get<Bill>(`/api/invoices/${id}`),
+    // while it waits in the reading queue, the page refreshes itself
+    refetchInterval: (x) => (WAITING.includes(x.state.data?.read_state ?? '') ? 3000 : false),
+  })
   const b = q.data
   const [f, setF] = useState<Form | null>(null)
   const [reasons, setReasons] = useState<Record<string, string>>({})
@@ -74,7 +79,8 @@ export default function BillPage() {
   if (!b || !f) return <p className="text-slate-500">Loading…</p>
 
   const open = b.status === 'draft' || b.status === 'held'
-  const editable = open && can('coordinator')
+  const waiting = WAITING.includes(b.read_state)
+  const editable = open && can('coordinator') && !waiting
   const isUploader = user?.id === b.uploaded_by
   const failed = b.checks.filter((c) => !c.passed)
   const scans = b.scan_pages.length ? b.scan_pages : [b.scan_file]
@@ -111,6 +117,7 @@ export default function BillPage() {
       <div className="flex flex-wrap items-baseline gap-3">
         <Link to="/bills" className="text-brand-600 hover:underline">← Bills</Link>
         <h1 className="text-lg font-semibold">{b.vendor_name} · {b.invoice_no ?? 'new bill'}</h1>
+        <ReadBadge state={b.read_state} position={b.queue_position} />
         <BillBadge status={b.status} />
         <span className="text-xs text-slate-500">
           uploaded by {b.uploaded_by_name}{b.confirmed_by_name ? ` · confirmed by ${b.confirmed_by_name}` : ''}
@@ -127,7 +134,13 @@ export default function BillPage() {
         </div>
       )}
       {b.status === 'rejected' && <p className="rounded bg-slate-100 p-2 text-sm">Rejected: {b.rejected_reason}</p>}
-      {open && b.extraction?.error && <p className="rounded bg-amber-50 p-2 text-sm text-amber-800">{b.extraction.error}</p>}
+      {waiting && (
+        <p className="rounded bg-blue-50 p-2 text-sm text-blue-900">
+          {b.read_state === 'reading' ? 'This bill is being read now.' : `This bill is waiting to be read${b.queue_position ? ` (number ${b.queue_position} in the queue)` : ''}.`}
+          {' '}This page fills in by itself when it is done; you can upload other bills meanwhile.
+        </p>
+      )}
+      {open && !waiting && b.extraction?.error && <p className="rounded bg-amber-50 p-2 text-sm text-amber-800">{b.extraction.error}</p>}
       {b.notes?.map((x) => <p key={x} className="rounded bg-blue-50 p-2 text-sm text-blue-800">{x}</p>)}
 
       <div className="grid gap-4 xl:grid-cols-2">
@@ -287,8 +300,8 @@ export default function BillPage() {
                 </button>
                 <button className="btn-ghost" disabled={!!busy} onClick={() => act('Saving…', () => put(`/api/invoices/${id}`, toBody(f)))}>Save draft</button>
                 {b.status === 'draft' && (
-                  <button className="btn-ghost" disabled={!!busy} onClick={() => act('Reading…', () => post(`/api/invoices/${id}/extract`))}>
-                    {busy === 'Reading…' ? busy : 'Read the scan again'}
+                  <button className="btn-ghost" disabled={!!busy} onClick={() => act('Queuing…', () => post(`/api/invoices/${id}/extract`))}>
+                    {busy === 'Queuing…' ? busy : 'Read the scan again'}
                   </button>
                 )}
                 <button className="btn-ghost ml-auto text-red-700" onClick={() => setRejecting(!rejecting)}>Reject the bill</button>
