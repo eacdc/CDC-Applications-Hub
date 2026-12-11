@@ -5,6 +5,7 @@ import { get, inr, post, put, TOOL_LABEL, TYPE_GROUPS, plantName, dropOffsFor, d
 import OtherOrderForm from './OtherOrderForm'
 import { toolNumber } from './Register'
 import { ClientInput, ErpSearchInput, ProductInput, jobNumber, type ErpHit } from '../erp'
+import { UnitInput, UnitPicker, useUnit, alsoIn, showSize, squared } from '../units'
 
 type Measurement = Record<string, any> & { method: string; warnings: string[] }
 type Upload = { file_id: string; preview_id: string | null; measurement: Measurement | null; name: string }
@@ -119,6 +120,10 @@ export default function OrderForm() {
   const [orig, setOrig] = useState<any>(null)
   const [copyOf, setCopyOf] = useState<string | null>(params.get('copy_of')) // foil job work filled in from an old PO
   const [fms, setFms] = useState<FmsTool | null>(null)
+  // the unit each size is shown and typed in (saved in mm, cm and inches as always)
+  const [dimUnit, setDimUnit] = useUnit('mm')
+  const [sizeUnit, setSizeUnit] = useUnit('cm')
+  const [ruleUnit, setRuleUnit] = useUnit('in')
 
   const vendors = useQuery({ queryKey: ['vendors'], queryFn: () => get<Vendor[]>('/api/vendors') })
   const settings = useQuery({ queryKey: ['settings'], queryFn: () => get<SettingsDoc>('/api/settings') })
@@ -466,13 +471,14 @@ export default function OrderForm() {
             {isDie ? (
               <div className="card grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
                 <div className="sm:col-span-2">
-                  <label className="label">Job dimension L × B × H (mm)</label>
+                  <label className="label">Job dimension L × B × H <UnitPicker value={dimUnit} onChange={setDimUnit} /></label>
                   <div className="flex gap-1">
                     {(['l', 'b', 'h'] as const).map((k) => (
-                      <input key={k} className="input" placeholder={k.toUpperCase()} value={f[k]} inputMode="decimal"
-                        onChange={(e) => set({ [k]: e.target.value })} />
+                      <UnitInput key={k} box="flex-1" placeholder={k.toUpperCase()} value={f[k]} base="mm" unit={dimUnit} hint={false}
+                        onChange={(v) => set({ [k]: v })} />
                     ))}
                   </div>
+                  {dimUnit !== 'mm' && f.l && f.b && <p className="text-xs text-slate-500">= {[f.l, f.b, f.h].filter(Boolean).join(' × ')} mm</p>}
                 </div>
                 {sel('board', lists.board, 'Board GSM and type')}
                 {sel('machine', lists.machine, 'Machine')}
@@ -483,8 +489,13 @@ export default function OrderForm() {
               </div>
             ) : (
               <div className="card grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
-                {txt('width_cm', toolType === 'foil_block' ? 'Block width (cm)' : 'Artwork width (cm)', { inputMode: 'decimal' }, !!main)}
-                {txt('height_cm', toolType === 'foil_block' ? 'Block height (cm)' : 'Artwork height (cm)', { inputMode: 'decimal' }, !!main)}
+                {(['width_cm', 'height_cm'] as const).map((k) => (
+                  <div key={k}>
+                    <label className="label">{toolType === 'foil_block' ? 'Block' : 'Artwork'} {k === 'width_cm' ? 'width' : 'height'}
+                      <UnitPicker value={sizeUnit} onChange={setSizeUnit} />{!!main && <Star />}</label>
+                    <UnitInput value={f[k]} base="cm" unit={sizeUnit} onChange={(v) => set({ [k]: v })} />
+                  </div>
+                ))}
                 {toolType === 'foil_block' && <>
                   {txt('pieces', 'Pieces', { inputMode: 'numeric' })}
                   {sel('thickness', lists.block_thickness, 'Thickness')}
@@ -520,10 +531,15 @@ export default function OrderForm() {
               {m?.method === 'manual' && <p className="rounded bg-amber-50 p-2 text-xs text-amber-800">The PDF could not be measured. Type the figures below.</p>}
               {main && isDie && (
                 <div className="grid grid-cols-2 gap-2">
-                  {txt('total_in', 'Total rule (in)', { inputMode: 'decimal' }, true)}
-                  {txt('perforation_in', 'Of which perforation (in)', { inputMode: 'decimal' })}
+                  {(['total_in', 'perforation_in'] as const).map((k) => (
+                    <div key={k}>
+                      <label className="label">{k === 'total_in' ? 'Total rule' : 'Of which perforation'}
+                        <UnitPicker value={ruleUnit} onChange={setRuleUnit} />{k === 'total_in' && <Star />}</label>
+                      <UnitInput value={f[k]} base="in" unit={ruleUnit} onChange={(v) => set({ [k]: v })} />
+                    </div>
+                  ))}
                   {m && (String(m.total_in) !== f.total_in || String(m.perforation_in) !== f.perforation_in) && (
-                    <p className="col-span-2 text-xs text-amber-700">Corrected; the PDF measured {m.total_in} in, {m.perforation_in} in perforation. Both are kept.</p>
+                    <p className="col-span-2 text-xs text-amber-700">Corrected; the PDF measured {showSize(m.total_in, 'in', ruleUnit)}, {showSize(m.perforation_in, 'in', ruleUnit)} perforation. Both are kept.</p>
                   )}
                 </div>
               )}
@@ -546,7 +562,7 @@ export default function OrderForm() {
                 <table className="tbl"><tbody>
                   {est.lines.map((l) => (
                     <tr key={l.label}>
-                      <td>{l.label}<div className="text-xs text-slate-500">{l.qty} {l.unit} × {inr(l.rate)}</div></td>
+                      <td>{l.label}<div className="text-xs text-slate-500">{l.qty} {l.unit} × {inr(l.rate)}{alsoIn(l.qty, l.unit, isDie ? ruleUnit : squared(sizeUnit))}</div></td>
                       <td className="text-right">{inr(l.amount)}</td>
                     </tr>
                   ))}

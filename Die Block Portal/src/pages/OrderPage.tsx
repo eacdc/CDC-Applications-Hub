@@ -6,6 +6,7 @@ import { useAuth } from '../auth'
 import { StatusBadge, toolNumber } from './Register'
 import PoCard from './PoCard'
 import { ErpPanel } from '../erp'
+import { AREAS, LENGTHS, UnitPicker, inUnit, useUnit, type Unit } from '../units'
 
 type Order = Record<string, any> & {
   id: string; tool_type: string; tool_no: number | null; repeat_no: number; dup_no: number; order_code: string
@@ -14,12 +15,14 @@ type Order = Record<string, any> & {
 const SPEC_LABEL: Record<string, string> = {
   board: 'Board', machine: 'Machine', pertinax: 'Pertinax', nick: 'Nick', wood_size: 'Wood size', emboss: 'Emboss',
   attached: 'Attached', metal: 'Metal', thickness: 'Thickness', pieces: 'Pieces',
-  width_cm: 'Width (cm)', height_cm: 'Height (cm)',
-  requested_by: 'Requested by', sq_inch: 'Area (sq inch)', sales_person: 'Sales person', foil_type: 'Foil type',
+  width_cm: 'Width', height_cm: 'Height',
+  requested_by: 'Requested by', sq_inch: 'Area', sales_person: 'Sales person', foil_type: 'Foil type',
   foil_colour: 'Foil colour', foil_description: 'Foil description', quantity: 'Quantity', rate: 'Rate per impression',
 }
+/** Sizes and the unit the order keeps them in; the page shows each in the unit picked next to it. */
+const SIZE: Record<string, Unit> = { width_cm: 'cm', height_cm: 'cm', sq_inch: 'sq in', total_in: 'in', perforation_in: 'in' }
 const FIG_LABEL: Record<string, string> = {
-  total_in: 'Total rule (in)', perforation_in: 'Perforation (in)', width_cm: 'Width (cm)', height_cm: 'Height (cm)', pieces: 'Pieces',
+  total_in: 'Total rule', perforation_in: 'Perforation', width_cm: 'Width', height_cm: 'Height', sq_inch: 'Area', pieces: 'Pieces',
 }
 
 /** Edit, repeat, mark received, cancel, and delete (an order entered in the portal, still only ordered). */
@@ -113,6 +116,25 @@ export default function OrderPage() {
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ['order', id], queryFn: () => get<Order>(`/api/orders/${id}`) })
   const o = q.data
+  const [dimUnit, setDimUnit] = useUnit('mm')
+  const [sizeUnit, setSizeUnit] = useUnit('cm')
+  const [ruleUnit, setRuleUnit] = useUnit('in')
+  const [areaUnit, setAreaUnit] = useUnit('sq in')
+  const unitOf = (k: string) => {
+    const base = SIZE[k]
+    if (base === 'cm') return { base, unit: sizeUnit, set: setSizeUnit, units: LENGTHS }
+    if (base === 'in') return { base, unit: ruleUnit, set: setRuleUnit, units: LENGTHS }
+    if (base === 'sq in') return { base, unit: areaUnit, set: setAreaUnit, units: AREAS }
+    return null
+  }
+  const picker = (k: string) => {
+    const u = unitOf(k)
+    return u && <UnitPicker units={u.units} value={u.unit} onChange={u.set} />
+  }
+  const sized = (k: string, v: unknown) => {
+    const u = unitOf(k)
+    return u ? inUnit(v, u.base, u.unit) : v
+  }
   if (q.error) return <p className="text-red-600">{(q.error as Error).message}</p>
   if (!o) return <p className="text-slate-500">Loading…</p>
 
@@ -131,8 +153,11 @@ export default function OrderPage() {
     ['Prepress FMS', o.fms_tool_id ? "Made from the FMS's Create PO: its tooling status follows this order" : null],
     ['Client', o.client],
     ['Ups', `${o.ups ?? o.ups_text ?? ''}${o.ups_mixed ? ' (mixed)' : ''}`],
-    ['Job dimension', o.dimension_mm ? [o.dimension_mm.l, o.dimension_mm.b, o.dimension_mm.h].filter((x) => x != null).join(' × ') + ' mm' : o.dimension_text],
-    ...Object.entries(o.spec ?? {}).filter(([, v]) => v).map(([k, v]) => [SPEC_LABEL[k] ?? k, k.endsWith('_date') ? ddmmyyyy(String(v)) : String(v)] as [string, string]),
+    ['Job dimension', o.dimension_mm
+      ? <>{[o.dimension_mm.l, o.dimension_mm.b, o.dimension_mm.h].filter((x) => x != null).map((x) => inUnit(x, 'mm', dimUnit)).join(' × ')} <UnitPicker value={dimUnit} onChange={setDimUnit} /></>
+      : o.dimension_text],
+    ...Object.entries(o.spec ?? {}).filter(([, v]) => v).map(([k, v]) => [SPEC_LABEL[k] ?? k,
+      SIZE[k] ? <>{sized(k, v)} {picker(k)}</> : k.endsWith('_date') ? ddmmyyyy(String(v)) : String(v)] as [string, React.ReactNode]),
     ['Plan date', ddmmyyyy(o.plan_date)],
     ['Remarks', o.remarks],
     ['Received', o.received ? `Yes${o.received_date ? `, ${ddmmyyyy(o.received_date)}` : ''}` : 'No'],
@@ -229,9 +254,9 @@ export default function OrderPage() {
                   <tbody>
                     {Object.entries(meas.used ?? {}).map(([k, v]) => (
                       <tr key={k} className={meas.corrected_fields?.includes(k) ? 'text-amber-800' : ''}>
-                        <td className="text-slate-500">{FIG_LABEL[k] ?? k}</td>
-                        <td className="text-right">{meas.measured?.[k] ?? '—'}</td>
-                        <td className="text-right">{String(v ?? '—')}{meas.corrected_fields?.includes(k) ? ' (corrected)' : ''}</td>
+                        <td className="text-slate-500">{FIG_LABEL[k] ?? k}{picker(k)}</td>
+                        <td className="text-right">{meas.measured?.[k] != null ? sized(k, meas.measured[k]) as string : '—'}</td>
+                        <td className="text-right">{v != null ? String(sized(k, v)) : '—'}{meas.corrected_fields?.includes(k) ? ' (corrected)' : ''}</td>
                       </tr>
                     ))}
                   </tbody>

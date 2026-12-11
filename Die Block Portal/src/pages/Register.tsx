@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ddmmyyyy, get, inr, TOOL_LABEL, type Vendor, href } from '../api'
 import { useAuth } from '../auth'
+import { UnitInput, UnitPicker, inUnit, useUnit, type Unit } from '../units'
 
 type Row = {
   id: string; tool_type: string; tool_no: number | null; repeat_no: number; dup_no: number; order_code: string
@@ -22,7 +23,8 @@ export const toolNumber = (r: { tool_no: number | null; repeat_no: number; dup_n
   r.po_no ? r.po_no : r.tool_no == null ? r.order_code
     : `${r.tool_no}${r.repeat_no ? ` (RPT ${r.repeat_no})` : ''}${r.dup_no ? ` D${r.dup_no}` : ''}`
 
-const dim = (d: { l: number; b: number; h: number | null } | null) => (d ? [d.l, d.b, d.h].filter((x) => x != null).join('×') : '')
+const dim = (d: { l: number; b: number; h: number | null } | null, unit: Unit = 'mm') =>
+  (d ? [d.l, d.b, d.h].filter((x) => x != null).map((x) => inUnit(x, 'mm', unit)).join('×') : '')
 
 export const STATUS: Record<string, [string, string]> = {
   ordered: ['Ordered', 'bg-amber-100 text-amber-800'],
@@ -53,6 +55,7 @@ export default function Register() {
   const [page, setPage] = useState(1)
   const [showDim, setShowDim] = useState(false)
   const [showFilters, setShowFilters] = useState(false)
+  const [dimUnit, setDimUnit] = useUnit('mm')
   const filtersOn = Object.values(f).filter(Boolean).length
   const dq = useDebounced(q)
 
@@ -143,7 +146,7 @@ export default function Register() {
         <table className="tbl">
           <thead>
             <tr>
-              <th>Number</th><th>Type</th><th>Date</th><th>Description</th><th>Ups</th><th>Dimension</th><th>Vendor</th>
+              <th>Number</th><th>Type</th><th>Date</th><th>Description</th><th>Ups</th><th className="whitespace-nowrap">Dimension <UnitPicker value={dimUnit} onChange={setDimUnit} /></th><th>Vendor</th>
               <th>Rcvd</th><th>Status</th><th className="text-right">Tentative</th><th className="text-right">Billed</th>
             </tr>
           </thead>
@@ -157,7 +160,7 @@ export default function Register() {
                 <td className="whitespace-nowrap">{ddmmyyyy(r.order_date)}</td>
                 <td className="max-w-md text-xs">{r.description}</td>
                 <td className="whitespace-nowrap">{r.ups ?? r.ups_text}{r.ups_mixed && r.ups != null ? ' mixed' : ''}</td>
-                <td className="whitespace-nowrap text-xs">{dim(r.dimension_mm)}</td>
+                <td className="whitespace-nowrap text-xs">{dim(r.dimension_mm, dimUnit)}</td>
                 <td className="whitespace-nowrap text-xs">{r.vendor_name}</td>
                 <td>{r.received ? 'Yes' : ''}</td>
                 <td><StatusBadge status={r.status} /></td>
@@ -182,7 +185,8 @@ export default function Register() {
 }
 
 function DimensionSearch() {
-  const [v, setV] = useState({ l: '', b: '', h: '', tol: '2' })
+  const [v, setV] = useState({ l: '', b: '', h: '', tol: '2' }) // in mm
+  const [unit, setUnit] = useUnit('mm')
   const [params, setParams] = useState('')
   const hits = useQuery({
     queryKey: ['dim', params], enabled: !!params,
@@ -196,16 +200,20 @@ function DimensionSearch() {
   return (
     <div className="card space-y-3">
       <div className="flex flex-wrap items-end gap-3">
+        <div className="self-center">
+          <label className="label">Unit</label>
+          <UnitPicker value={unit} onChange={setUnit} />
+        </div>
         {(['l', 'b', 'h'] as const).map((k) => (
           <div key={k} className="w-24">
-            <label className="label">{k.toUpperCase()} (mm)</label>
-            <input className="input" type="number" value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })}
+            <label className="label">{k.toUpperCase()}</label>
+            <UnitInput value={v[k]} base="mm" unit={unit} hint={false} onChange={(x) => setV((y) => ({ ...y, [k]: x }))}
               onKeyDown={(e) => e.key === 'Enter' && search()} />
           </div>
         ))}
         <div className="w-24">
-          <label className="label">± mm</label>
-          <input className="input" type="number" value={v.tol} onChange={(e) => setV({ ...v, tol: e.target.value })} />
+          <label className="label">±</label>
+          <UnitInput value={v.tol} base="mm" unit={unit} hint={false} onChange={(x) => setV((y) => ({ ...y, tol: x }))} />
         </div>
         <button className="btn-primary" disabled={!v.l || !v.b} onClick={search}>Find dies</button>
         {hits.data && <span className="text-slate-500">{hits.data.length} dies found</span>}
@@ -221,7 +229,7 @@ function DimensionSearch() {
               <tr key={d.order_id}>
                 <td className="font-medium"><Link className="text-brand-600 hover:underline" to={`/orders/${d.order_id}`}>{d.tool_no}</Link>
                   {d.discarded && <div><StatusBadge status="discarded" /></div>}</td>
-                <td className="whitespace-nowrap">{dim(d.dimension_mm)}</td>
+                <td className="whitespace-nowrap">{dim(d.dimension_mm, unit)}</td>
                 <td className="max-w-md text-xs">{d.description}</td>
                 <td>{d.ups ?? d.ups_text}</td>
                 <td className="text-xs">{d.board}</td>
