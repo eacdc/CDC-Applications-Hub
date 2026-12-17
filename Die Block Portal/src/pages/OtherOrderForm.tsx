@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { get, inr, post, put, TOOL_LABEL, plantName, dropOffsFor, dropOffAfter, type SettingsDoc, type Vendor } from '../api'
+import { FmsJobsPicker } from '../fmsJobs'
 import { ClientInput, ErpSearchInput, ProductInput, type ErpHit } from '../erp'
 import type { FmsTool } from './OrderForm'
 import { useAuth } from '../auth'
@@ -68,6 +69,9 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
   const isFoil = toolType === 'foil_work'
   const [f, setF] = useState<Form>(EMPTY)
   const [no, setNo] = useState('')
+  // the other Prepress FMS jobs this PO is for
+  const [moreJobs, setMoreJobs] = useState<string[]>(() => (orig?.fms_more_tool_ids ?? []).map(String))
+  useEffect(() => { if (!editing) setMoreJobs([]) }, [f.plant, editing])
   const [numberEdited, setNumberEdited] = useState(false)
   const [repeatNo, setRepeatNo] = useState(0)
   const [erpName, setErpName] = useState('') // the description last filled from the ERP, replaced by the next pick
@@ -178,7 +182,7 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
             quantity: f.quantity, rate: f.rate, delivery_date: f.delivery_date || null }
         : { requested_by: f.requested_by, sq_inch: f.sq_inch },
       main_pdf: null, extra_files: extras.map((x) => x.file_id), figures: {},
-      fms_tool_id: editing ? null : fms?.id ?? null, copied_from: editing ? null : copyFrom,
+      fms_tool_id: editing ? null : fms?.id ?? null, fms_more_tool_ids: moreJobs, copied_from: editing ? null : copyFrom,
     }
     setBusy('Saving…')
     try {
@@ -314,6 +318,8 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
             {est?.warnings.map((w) => <p key={w} className="rounded bg-amber-50 p-2 text-xs text-amber-800">{w}</p>)}
           </div>
         )}
+
+        <FmsJobsPicker toolType={toolType} plant={f.plant} orderId={id} fromFms={editing ? null : fms?.id} value={moreJobs} onChange={setMoreJobs} />
 
         <div className="card space-y-2">
           {missing.length > 0 && <p className="text-sm text-slate-500">Still needed: {missing.join(', ')}</p>}
