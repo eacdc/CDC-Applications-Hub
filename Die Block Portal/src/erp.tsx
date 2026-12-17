@@ -109,14 +109,28 @@ export type ErpHit = {
 /** The part of the MIS box being typed: the text after the last comma. */
 export const lastToken = (v: string) => v.split(/[,&/]/).pop()!.trim()
 
+/** The job numbers of the Job number box, which takes several, comma separated. */
+export const jobList = (v: string) => v.split(',').map((x) => x.trim()).filter(Boolean)
+
+/** A picked job number put in place of the one being typed (the text after the last comma). */
+export function withPickedJob(v: string, code: string) {
+  const parts = v.split(',')
+  parts.pop()
+  const codes = parts.map((x) => x.trim()).filter(Boolean)
+  if (!codes.some((c) => c.toUpperCase() === code.toUpperCase())) codes.push(code)
+  return codes
+}
+
 /**
  * A box that looks the ERP up while typing (from the third character):
  * field 'mis' lists the products whose MIS number starts with it, field 'job' the
  * job cards whose number starts with it. Nothing listed means it is not in the ERP.
  */
-export function ErpSearchInput({ field, plant, date, value, onChange, onPick, label, placeholder, required }: {
+export function ErpSearchInput({ field, plant, date, value, onChange, onPick, label, placeholder, required, multi, children }: {
   field: 'mis' | 'job'; plant: string; date: string; value: string; onChange: (v: string) => void
   onPick: (h: ErpHit) => void; label: string; placeholder?: string; required?: boolean
+  multi?: boolean // several job numbers, comma separated: the list is for the one being typed
+  children?: import('react').ReactNode // shown under the box
 }) {
   const box = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState(false)
@@ -125,7 +139,7 @@ export function ErpSearchInput({ field, plant, date, value, onChange, onPick, la
   const [err, setErr] = useState('')
   const [at, setAt] = useState(-1)
   const [pos, setPos] = useState<{ left: number; top: number; width: number; maxHeight: number } | null>(null)
-  const q = field === 'mis' ? lastToken(value) : value.trim()
+  const q = field === 'mis' ? lastToken(value) : multi ? value.split(',').pop()!.trim() : value.trim()
   const ready = q.length >= 3
 
   useEffect(() => {
@@ -185,6 +199,7 @@ export function ErpSearchInput({ field, plant, date, value, onChange, onPick, la
       {ready && busy && <p className="text-xs text-slate-500">Looking in the ERP…</p>}
       {err && <p className="text-xs text-amber-700">{err}</p>}
       {!ready && q.length > 0 && <p className="text-xs text-slate-500">Type 3 or more characters to see the ERP's list</p>}
+      {children}
       {open && pos && list.length > 0 && (
         <ul className="fixed z-30 overflow-y-auto rounded-md border border-slate-300 bg-white text-sm shadow-lg"
           style={{ left: pos.left, top: pos.top, width: pos.width, maxHeight: pos.maxHeight }}>

@@ -148,7 +148,7 @@ export default function OrderPage() {
     ['Order date', ddmmyyyy(o.order_date)],
     ['Vendor', o.vendor_name],
     ['MIS numbers', (o.mis_numbers ?? []).join(', ')],
-    ['Job code', o.job_code],
+    [o.more_job_codes?.length ? 'Job codes' : 'Job code', [o.job_code, ...(o.more_job_codes ?? [])].filter(Boolean).join(', ')],
     [/^UN-/i.test(o.so_no ?? '') ? 'Unordered no.' : 'Sales order', o.so_no],
     ['Filled in from', o.copied_from_code],
     ['Prepress FMS jobs', o.fms_tool_id || o.fms_more_tool_ids?.length ? <FmsJobsOnOrder orderId={o.id} /> : null],
