@@ -7,6 +7,7 @@ import { StatusBadge, toolNumber } from './Register'
 import PoCard from './PoCard'
 import { ErpPanel } from '../erp'
 import { AREAS, LENGTHS, UnitPicker, inUnit, useUnit, type Unit } from '../units'
+import { FmsJobsOnOrder } from '../fmsJobs'
 
 type Order = Record<string, any> & {
   id: string; tool_type: string; tool_no: number | null; repeat_no: number; dup_no: number; order_code: string
@@ -150,7 +151,7 @@ export default function OrderPage() {
     ['Job code', o.job_code],
     [/^UN-/i.test(o.so_no ?? '') ? 'Unordered no.' : 'Sales order', o.so_no],
     ['Filled in from', o.copied_from_code],
-    ['Prepress FMS', o.fms_tool_id ? "Made from the FMS's Create PO: its tooling status follows this order" : null],
+    ['Prepress FMS jobs', o.fms_tool_id || o.fms_more_tool_ids?.length ? <FmsJobsOnOrder orderId={o.id} /> : null],
     ['Client', o.client],
     ['Ups', `${o.ups ?? o.ups_text ?? ''}${o.ups_mixed ? ' (mixed)' : ''}`],
     ['Job dimension', o.dimension_mm

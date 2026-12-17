@@ -6,6 +6,7 @@ import OtherOrderForm from './OtherOrderForm'
 import { toolNumber } from './Register'
 import { ClientInput, ErpSearchInput, ProductInput, jobNumber, type ErpHit } from '../erp'
 import { UnitInput, UnitPicker, useUnit, alsoIn, showSize, squared } from '../units'
+import { FmsJobsPicker } from '../fmsJobs'
 
 type Measurement = Record<string, any> & { method: string; warnings: string[] }
 type Upload = { file_id: string; preview_id: string | null; measurement: Measurement | null; name: string }
@@ -120,6 +121,7 @@ export default function OrderForm() {
   const [orig, setOrig] = useState<any>(null)
   const [copyOf, setCopyOf] = useState<string | null>(params.get('copy_of')) // foil job work filled in from an old PO
   const [fms, setFms] = useState<FmsTool | null>(null)
+  const [moreJobs, setMoreJobs] = useState<string[]>([]) // the other Prepress FMS jobs this PO is for
   // the unit each size is shown and typed in (saved in mm, cm and inches as always)
   const [dimUnit, setDimUnit] = useUnit('mm')
   const [sizeUnit, setSizeUnit] = useUnit('cm')
@@ -144,8 +146,12 @@ export default function OrderForm() {
       setDescEdited(true)
       setMain(uploadFromOrder(o))
       setExtras((o.files?.extra ?? []).map((x: string) => ({ file_id: x, name: o.file_info?.[x]?.name ?? 'file' })))
+      setMoreJobs((o.fms_more_tool_ids ?? []).map(String))
     }).catch((e) => setError(e.message))
   }, [id])
+
+  // the FMS jobs listed depend on the tool and the plant: a new order starts again when either changes
+  useEffect(() => { if (!editing) setMoreJobs([]) }, [toolType, f.plant, editing])
 
   // repeat started from the dimension search: ?repeat_of=<order id>
   useEffect(() => {
@@ -319,6 +325,7 @@ export default function OrderForm() {
       description: desc, main_pdf: main?.file_id ?? null, extra_files: extras.map((x) => x.file_id),
       figures: isDie ? { total_in: f.total_in, perforation_in: f.perforation_in || 0 } : {},
       fms_tool_id: editing ? null : fms?.id ?? null,
+      fms_more_tool_ids: moreJobs,
     }
     setBusy('Saving…')
     try {
@@ -398,7 +405,7 @@ export default function OrderForm() {
               <button className={mode === 'new' ? 'btn-primary' : 'btn-ghost'} onClick={() => {
                 if (mode === 'new') return
                 setMode('new'); setRepeatOf(null); setCopyOf(null); setRepeatNo(0); setDescEdited(false); setMain(null)
-                setF({ ...EMPTY, machine: f.machine, wood_size: f.wood_size, board: f.board })
+                setF({ ...EMPTY, machine: f.machine, wood_size: f.wood_size, board: f.board }); setMoreJobs([])
               }}>New {isDie ? 'die' : 'order'}</button>
               <button className={mode === 'repeat' ? 'btn-primary' : 'btn-ghost'} onClick={() => { setMode('repeat'); setRepeatOf(null); setCopyOf(null) }}>Repeat</button>
             </div>
@@ -564,6 +571,8 @@ export default function OrderForm() {
               ) : <p className="text-sm text-red-600">No tentative value</p>)}
               {est?.warnings.map((w) => <p key={w} className="rounded bg-amber-50 p-2 text-xs text-amber-800">{w}</p>)}
             </div>
+
+            <FmsJobsPicker toolType={toolType} plant={f.plant} orderId={id} fromFms={editing ? null : fms?.id} value={moreJobs} onChange={setMoreJobs} />
 
             <div className="card space-y-2">
               {missing.length > 0 && <p className="text-sm text-slate-500">Still needed: {missing.join(', ')}</p>}
