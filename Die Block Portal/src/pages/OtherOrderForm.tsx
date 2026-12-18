@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { get, inr, post, put, TOOL_LABEL, plantName, dropOffsFor, dropOffAfter, type SettingsDoc, type Vendor } from '../api'
-import { FmsJobsPicker } from '../fmsJobs'
-import { ClientInput, ErpSearchInput, ProductInput, type ErpHit } from '../erp'
+import { FmsJobsCheck } from '../fmsJobs'
+import { ClientInput, ErpSearchInput, ProductInput, jobList, withPickedJob, type ErpHit } from '../erp'
 import type { FmsTool } from './OrderForm'
 import { useAuth } from '../auth'
 import { AREAS, UnitInput, UnitPicker, useUnit, alsoIn } from '../units'
@@ -41,7 +41,7 @@ function fromOrder(o: any): Form {
   const s = o.spec ?? {}
   return {
     ...EMPTY, plant: o.plant ?? 'kolkata', drop_off: o.drop_off ?? '', order_date: o.order_date ?? localToday(), plan_date: o.plan_date ?? '', vendor_id: o.vendor_id ?? '',
-    job_code: o.job_code ?? '', so_no: o.so_no ?? '', client: o.client ?? '', description: o.description ?? '', remarks: o.remarks ?? '',
+    job_code: [o.job_code, ...(o.more_job_codes ?? [])].filter(Boolean).join(', '), so_no: o.so_no ?? '', client: o.client ?? '', description: o.description ?? '', remarks: o.remarks ?? '',
     requested_by: s.requested_by ?? '', sq_inch: str(s.sq_inch), sales_person: s.sales_person ?? '', foil_type: s.foil_type ?? '',
     foil_colour: s.foil_colour ?? '', foil_description: s.foil_description ?? '', quantity: str(s.quantity), ups: str(o.ups ?? 1),
     rate: str(s.rate), delivery_date: s.delivery_date ?? '',
@@ -70,8 +70,6 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
   const [f, setF] = useState<Form>(EMPTY)
   const [no, setNo] = useState('')
   // the other Prepress FMS jobs this PO is for
-  const [moreJobs, setMoreJobs] = useState<string[]>(() => (orig?.fms_more_tool_ids ?? []).map(String))
-  useEffect(() => { if (!editing) setMoreJobs([]) }, [f.plant, editing])
   const [numberEdited, setNumberEdited] = useState(false)
   const [repeatNo, setRepeatNo] = useState(0)
   const [erpName, setErpName] = useState('') // the description last filled from the ERP, replaced by the next pick
@@ -165,8 +163,12 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
 
   // the ERP type-ahead: a job card fills the job number, the client, and the description (unless typed by hand)
   function pickJob(h: ErpHit) {
+    if (!h.job_no) return
+    const codes = withPickedJob(f.job_code, h.job_no)
+    // more jobs on one PO: the first job names the client and the description
+    if (codes.length > 1) return set({ job_code: codes.join(', '), client: f.client || h.client || '' })
     const typed = f.description.trim() && f.description !== erpName
-    set({ job_code: h.job_no ?? f.job_code, client: h.client ?? f.client, ...(typed || !h.product ? {} : { description: h.product }) })
+    set({ job_code: codes.join(', '), client: h.client ?? f.client, ...(typed || !h.product ? {} : { description: h.product }) })
     if (!typed && h.product) setErpName(h.product)
   }
 
@@ -175,14 +177,14 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
     const body = {
       tool_type: toolType, repeat_of: repeatOf, tool_no: isFoil ? null : repeatOf ?? num(no), number_edited: !isFoil && repeatOf == null && numberEdited,
       plant: f.plant, drop_off: f.drop_off || null, order_date: f.order_date, vendor_id: f.vendor_id, plan_date: (isFoil ? f.delivery_date : f.plan_date) || null,
-      remarks: f.remarks, mis_numbers: [], job_code: f.job_code, so_no: f.so_no, client: f.client, product: null,
+      remarks: f.remarks, mis_numbers: [], job_code: jobList(f.job_code)[0] ?? '', more_job_codes: jobList(f.job_code).slice(1), so_no: f.so_no, client: f.client, product: null,
       ups: isFoil ? num(f.ups) : null, description: f.description,
       spec: isFoil
         ? { sales_person: f.sales_person, foil_type: f.foil_type, foil_colour: f.foil_colour, foil_description: f.foil_description,
             quantity: f.quantity, rate: f.rate, delivery_date: f.delivery_date || null }
         : { requested_by: f.requested_by, sq_inch: f.sq_inch },
       main_pdf: null, extra_files: extras.map((x) => x.file_id), figures: {},
-      fms_tool_id: editing ? null : fms?.id ?? null, fms_more_tool_ids: moreJobs, copied_from: editing ? null : copyFrom,
+      fms_tool_id: editing ? null : fms?.id ?? null, copied_from: editing ? null : copyFrom,
     }
     setBusy('Saving…')
     try {
@@ -254,8 +256,10 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
             </select>
             {!choices.length && <p className="text-xs text-amber-700">No vendor supplies {TOOL_LABEL[toolType]}: tick it on the vendor (Vendors page).</p>}
           </div>
-          <ErpSearchInput field="job" label="Job number" placeholder={isFoil ? 'J01234_26_27' : 'J01234'} plant={f.plant} date={f.order_date}
-            value={f.job_code} onChange={(v) => set({ job_code: v })} onPick={pickJob} />
+          <ErpSearchInput field="job" label="Job numbers" placeholder={isFoil ? 'J01234_26_27, J01250_26_27' : 'J01234, J01250'} plant={f.plant} date={f.order_date} multi
+            value={f.job_code} onChange={(v) => set({ job_code: v })} onPick={pickJob}>
+            <FmsJobsCheck toolType={toolType} plant={f.plant} date={f.order_date} codes={jobList(f.job_code)} orderId={id} />
+          </ErpSearchInput>
           {txt('so_no', 'Sales order / unordered no. (if no job card yet)', { placeholder: 'SL01234_26_27 or UN-004300' })}
           <ClientInput plant={f.plant} value={f.client} onChange={(v) => set({ client: v })} />
           <div className="sm:col-span-2 md:col-span-4">
@@ -318,8 +322,6 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
             {est?.warnings.map((w) => <p key={w} className="rounded bg-amber-50 p-2 text-xs text-amber-800">{w}</p>)}
           </div>
         )}
-
-        <FmsJobsPicker toolType={toolType} plant={f.plant} orderId={id} fromFms={editing ? null : fms?.id} value={moreJobs} onChange={setMoreJobs} />
 
         <div className="card space-y-2">
           {missing.length > 0 && <p className="text-sm text-slate-500">Still needed: {missing.join(', ')}</p>}

@@ -4,9 +4,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { get, inr, post, put, TOOL_LABEL, TYPE_GROUPS, plantName, dropOffsFor, dropOffAfter, canRepeat, isPackaging, ddmmyyyy, type SettingsDoc, type Vendor, href } from '../api'
 import OtherOrderForm from './OtherOrderForm'
 import { toolNumber } from './Register'
-import { ClientInput, ErpSearchInput, ProductInput, jobNumber, type ErpHit } from '../erp'
+import { ClientInput, ErpSearchInput, ProductInput, jobList, jobNumber, withPickedJob, type ErpHit } from '../erp'
 import { UnitInput, UnitPicker, useUnit, alsoIn, showSize, squared } from '../units'
-import { FmsJobsPicker } from '../fmsJobs'
+import { FmsJobsCheck } from '../fmsJobs'
 
 type Measurement = Record<string, any> & { method: string; warnings: string[] }
 type Upload = { file_id: string; preview_id: string | null; measurement: Measurement | null; name: string }
@@ -65,7 +65,7 @@ export function composeDescription(toolType: string, no: string, f: Form): strin
     if (dims) parts.push(dims)
     if (f.ups) parts.push(`${f.ups} ${Number(f.ups) === 1 ? 'UP' : 'UPS'}${f.ups_mixed ? ' MIXED' : ''}`)
   } else {
-    for (const p of [f.job_code, mis, f.client, f.product]) if (p) parts.push(p)
+    for (const p of [jobList(f.job_code).join(' & '), mis, f.client, f.product]) if (p) parts.push(p)
     parts.push(toolType === 'emboss_block' ? 'EMBOSS BLOCK' : `FOIL BLOCK${f.thickness ? ' ' + f.thickness : ''}`)
   }
   return parts.join('_').toUpperCase()
@@ -79,7 +79,7 @@ function fromOrder(o: any): Form {
     ...EMPTY,
     plant: o.plant ?? 'kolkata', drop_off: o.drop_off ?? '', vendor_id: o.vendor_id ?? '', remarks: o.remarks ?? '',
     plan_date: o.plan_date ?? '', order_date: o.order_date ?? localToday(),
-    mis: (o.mis_numbers ?? []).join(', '), job_code: o.job_code ?? '', so_no: o.so_no ?? '', client: o.client ?? '', product: o.product ?? '',
+    mis: (o.mis_numbers ?? []).join(', '), job_code: [o.job_code, ...(o.more_job_codes ?? [])].filter(Boolean).join(', '), so_no: o.so_no ?? '', client: o.client ?? '', product: o.product ?? '',
     ups: str(o.ups), ups_mixed: !!o.ups_mixed,
     l: str(o.dimension_mm?.l), b: str(o.dimension_mm?.b), h: str(o.dimension_mm?.h),
     board: s.board ?? '', machine: s.machine ?? '', wood_size: s.wood_size ?? '',
@@ -121,7 +121,6 @@ export default function OrderForm() {
   const [orig, setOrig] = useState<any>(null)
   const [copyOf, setCopyOf] = useState<string | null>(params.get('copy_of')) // foil job work filled in from an old PO
   const [fms, setFms] = useState<FmsTool | null>(null)
-  const [moreJobs, setMoreJobs] = useState<string[]>([]) // the other Prepress FMS jobs this PO is for
   // the unit each size is shown and typed in (saved in mm, cm and inches as always)
   const [dimUnit, setDimUnit] = useUnit('mm')
   const [sizeUnit, setSizeUnit] = useUnit('cm')
@@ -146,12 +145,10 @@ export default function OrderForm() {
       setDescEdited(true)
       setMain(uploadFromOrder(o))
       setExtras((o.files?.extra ?? []).map((x: string) => ({ file_id: x, name: o.file_info?.[x]?.name ?? 'file' })))
-      setMoreJobs((o.fms_more_tool_ids ?? []).map(String))
     }).catch((e) => setError(e.message))
   }, [id])
 
   // the FMS jobs listed depend on the tool and the plant: a new order starts again when either changes
-  useEffect(() => { if (!editing) setMoreJobs([]) }, [toolType, f.plant, editing])
 
   // repeat started from the dimension search: ?repeat_of=<order id>
   useEffect(() => {
@@ -302,10 +299,17 @@ export default function OrderForm() {
     })
   }
   function pickJob(h: ErpHit) {
-    const content = /^\s*J?0*\d{1,6}-(\d{1,2})\s*$/i.exec(f.job_code)?.[1] ?? '1'
+    const typing = f.job_code.split(',').pop() ?? ''
+    const content = /^\s*J?0*\d{1,6}-(\d{1,2})\s*$/i.exec(typing)?.[1] ?? '1'
+    const codes = withPickedJob(f.job_code, `${jobNumber(h.job_no!)}-${content}`)
     const mis = misList(f.mis)
     if (h.mis && !mis.includes(h.mis)) mis.push(h.mis)
-    set({ job_code: `${jobNumber(h.job_no!)}-${content}`, mis: mis.join(', '), client: h.client ?? f.client, product: h.product ?? f.product })
+    // the first job names the client and product; more jobs only fill them while empty
+    const first = codes.length === 1
+    set({
+      job_code: codes.join(', '), mis: mis.join(', '),
+      client: first ? h.client ?? f.client : f.client || h.client || '', product: first ? h.product ?? f.product : f.product || h.product || '',
+    })
   }
 
   async function save() {
@@ -315,7 +319,7 @@ export default function OrderForm() {
       tool_type: toolType, repeat_of: mode === 'repeat' && !editing ? repeatOf : null,
       tool_no: num(toolNo), number_edited: numberEdited,
       plant: f.plant, drop_off: f.drop_off || null, order_date: f.order_date, vendor_id: f.vendor_id, plan_date: f.plan_date || null,
-      remarks: f.remarks, mis_numbers: f.mis ? [f.mis] : [], job_code: f.job_code, so_no: f.so_no, client: f.client, product: f.product,
+      remarks: f.remarks, mis_numbers: f.mis ? [f.mis] : [], job_code: jobList(f.job_code)[0] ?? '', more_job_codes: jobList(f.job_code).slice(1), so_no: f.so_no, client: f.client, product: f.product,
       ups: num(f.ups), ups_mixed: f.ups_mixed,
       dimension_mm: isDie && f.l && f.b ? { l: num(f.l), b: num(f.b), h: num(f.h) } : null,
       spec: isDie
@@ -325,7 +329,6 @@ export default function OrderForm() {
       description: desc, main_pdf: main?.file_id ?? null, extra_files: extras.map((x) => x.file_id),
       figures: isDie ? { total_in: f.total_in, perforation_in: f.perforation_in || 0 } : {},
       fms_tool_id: editing ? null : fms?.id ?? null,
-      fms_more_tool_ids: moreJobs,
     }
     setBusy('Saving…')
     try {
@@ -405,7 +408,7 @@ export default function OrderForm() {
               <button className={mode === 'new' ? 'btn-primary' : 'btn-ghost'} onClick={() => {
                 if (mode === 'new') return
                 setMode('new'); setRepeatOf(null); setCopyOf(null); setRepeatNo(0); setDescEdited(false); setMain(null)
-                setF({ ...EMPTY, machine: f.machine, wood_size: f.wood_size, board: f.board }); setMoreJobs([])
+                setF({ ...EMPTY, machine: f.machine, wood_size: f.wood_size, board: f.board })
               }}>New {isDie ? 'die' : 'order'}</button>
               <button className={mode === 'repeat' ? 'btn-primary' : 'btn-ghost'} onClick={() => { setMode('repeat'); setRepeatOf(null); setCopyOf(null) }}>Repeat</button>
             </div>
@@ -451,8 +454,10 @@ export default function OrderForm() {
               </div>
               <ErpSearchInput field="mis" label="MIS numbers" placeholder="12345, 12346" plant={f.plant} date={f.order_date}
                 value={f.mis} onChange={(v) => set({ mis: v })} onPick={pickMis} />
-              <ErpSearchInput field="job" label="Job code" placeholder="1234-1" plant={f.plant} date={f.order_date}
-                value={f.job_code} onChange={(v) => set({ job_code: v })} onPick={pickJob} />
+              <ErpSearchInput field="job" label="Job codes" placeholder="1234-1, 1250-1" plant={f.plant} date={f.order_date} multi
+                value={f.job_code} onChange={(v) => set({ job_code: v })} onPick={pickJob}>
+                <FmsJobsCheck toolType={toolType} plant={f.plant} date={f.order_date} codes={jobList(f.job_code)} orderId={id} />
+              </ErpSearchInput>
               {txt('so_no', 'Sales order / unordered no. (if no job card yet)', { placeholder: 'SL01234_26_27 or UN-004300' })}
               <ClientInput plant={f.plant} value={f.client} onChange={(v) => set({ client: v })} />
               <div className="sm:col-span-2">
@@ -571,8 +576,6 @@ export default function OrderForm() {
               ) : <p className="text-sm text-red-600">No tentative value</p>)}
               {est?.warnings.map((w) => <p key={w} className="rounded bg-amber-50 p-2 text-xs text-amber-800">{w}</p>)}
             </div>
-
-            <FmsJobsPicker toolType={toolType} plant={f.plant} orderId={id} fromFms={editing ? null : fms?.id} value={moreJobs} onChange={setMoreJobs} />
 
             <div className="card space-y-2">
               {missing.length > 0 && <p className="text-sm text-slate-500">Still needed: {missing.join(', ')}</p>}
