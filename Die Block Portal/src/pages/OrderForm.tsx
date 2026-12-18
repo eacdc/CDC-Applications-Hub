@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { get, inr, post, put, TOOL_LABEL, TYPE_GROUPS, plantName, dropOffsFor, dropOffAfter, canRepeat, isPackaging, ddmmyyyy, type SettingsDoc, type Vendor, href } from '../api'
 import OtherOrderForm from './OtherOrderForm'
 import { toolNumber } from './Register'
-import { ClientInput, ErpSearchInput, ProductInput, jobList, jobNumber, withPickedJob, type ErpHit } from '../erp'
+import { ClientInput, ErpSearchInput, ProductInput, jobList, jobNumber, withJob, type ErpHit } from '../erp'
 import { UnitInput, UnitPicker, useUnit, alsoIn, showSize, squared } from '../units'
-import { FmsJobsCheck } from '../fmsJobs'
+import { JobsBox, keepsFmsJob } from '../fmsJobs'
 
 type Measurement = Record<string, any> & { method: string; warnings: string[] }
 type Upload = { file_id: string; preview_id: string | null; measurement: Measurement | null; name: string }
@@ -121,6 +121,8 @@ export default function OrderForm() {
   const [orig, setOrig] = useState<any>(null)
   const [copyOf, setCopyOf] = useState<string | null>(params.get('copy_of')) // foil job work filled in from an old PO
   const [fms, setFms] = useState<FmsTool | null>(null)
+  const [jobTyping, setJobTyping] = useState('') // in the job box, not chosen yet
+  const misOfJob = useRef(new Map<string, string>()) // the MIS number a picked job brought, taken off with it
   // the unit each size is shown and typed in (saved in mm, cm and inches as always)
   const [dimUnit, setDimUnit] = useUnit('mm')
   const [sizeUnit, setSizeUnit] = useUnit('cm')
@@ -299,17 +301,28 @@ export default function OrderForm() {
     })
   }
   function pickJob(h: ErpHit) {
-    const typing = f.job_code.split(',').pop() ?? ''
-    const content = /^\s*J?0*\d{1,6}-(\d{1,2})\s*$/i.exec(typing)?.[1] ?? '1'
-    const codes = withPickedJob(f.job_code, `${jobNumber(h.job_no!)}-${content}`)
+    const content = /^\s*J?0*\d{1,6}-(\d{1,2})\s*$/i.exec(jobTyping)?.[1] ?? '1'
+    const code = `${jobNumber(h.job_no!)}-${content}`
+    const codes = withJob(f.job_code, code)
     const mis = misList(f.mis)
-    if (h.mis && !mis.includes(h.mis)) mis.push(h.mis)
+    if (h.mis && !mis.includes(h.mis)) { mis.push(h.mis); misOfJob.current.set(code, h.mis) }
+    setJobTyping('')
     // the first job names the client and product; more jobs only fill them while empty
     const first = codes.length === 1
     set({
       job_code: codes.join(', '), mis: mis.join(', '),
       client: first ? h.client ?? f.client : f.client || h.client || '', product: first ? h.product ?? f.product : f.product || h.product || '',
     })
+  }
+
+  function addJob(code: string) {
+    set({ job_code: withJob(f.job_code, code).join(', ') })
+    setJobTyping('')
+  }
+  function removeJob(code: string) {
+    const mis = misOfJob.current.get(code)
+    misOfJob.current.delete(code)
+    set({ job_code: jobList(f.job_code).filter((c) => c !== code).join(', '), ...(mis ? { mis: misList(f.mis).filter((m) => m !== mis).join(', ') } : {}) })
   }
 
   async function save() {
@@ -328,7 +341,7 @@ export default function OrderForm() {
             ...(toolType === 'foil_block' ? { pieces: f.pieces, thickness: f.thickness, metal: f.metal } : {}) },
       description: desc, main_pdf: main?.file_id ?? null, extra_files: extras.map((x) => x.file_id),
       figures: isDie ? { total_in: f.total_in, perforation_in: f.perforation_in || 0 } : {},
-      fms_tool_id: editing ? null : fms?.id ?? null,
+      fms_tool_id: !editing && fms && keepsFmsJob(fms.job_no, f.job_code) ? fms.id : null,
     }
     setBusy('Saving…')
     try {
@@ -357,6 +370,7 @@ export default function OrderForm() {
     desc.trim().length < 3 && 'description',
     isDie && !f.total_in && main && 'rule length',
     !isDie && (!f.width_cm || !f.height_cm) && main && 'size',
+    jobTyping.trim() && `job ${jobTyping.trim()}: press Enter to add it, or clear it`,
   ].filter(Boolean) as string[]
 
   const sel = (key: keyof Form, list: string[] | undefined, label: string, show: (x: string) => string = (x) => x) => (
@@ -388,7 +402,7 @@ export default function OrderForm() {
         <div className="card border-l-4 border-brand-600 text-sm">
           <b>Prepress FMS:</b> {TOOL_LABEL[fms.tool_type]} for {fms.job_no ? <>job <b>{fms.job_no}</b></> : fms.so_no ? (/^UN-/i.test(fms.so_no) ? <>unordered job <b>{fms.so_no}</b> (not in the ERP yet)</> : <>sales order <b>{fms.so_no}</b> (no job card yet)</>) : 'a job with no number'}{fms.client ? ` · ${fms.client}` : ''}{fms.job_name ? ` · ${fms.job_name}` : ''}
           {fms.plan_date ? ` · plan ${ddmmyyyy(fms.plan_date)}` : ''}
-          <div className="text-xs text-slate-500">Saving this order marks the tool Ordered in the FMS; it shows Received there once the order is received.</div>
+          <div className="text-xs text-slate-500">Saving this order marks the tool Ordered in the FMS, as long as its job number stays on the order; it shows Received there once the order is received.</div>
         </div>
       )}
 
@@ -408,7 +422,7 @@ export default function OrderForm() {
               <button className={mode === 'new' ? 'btn-primary' : 'btn-ghost'} onClick={() => {
                 if (mode === 'new') return
                 setMode('new'); setRepeatOf(null); setCopyOf(null); setRepeatNo(0); setDescEdited(false); setMain(null)
-                setF({ ...EMPTY, machine: f.machine, wood_size: f.wood_size, board: f.board })
+                setF({ ...EMPTY, machine: f.machine, wood_size: f.wood_size, board: f.board }); setJobTyping('')
               }}>New {isDie ? 'die' : 'order'}</button>
               <button className={mode === 'repeat' ? 'btn-primary' : 'btn-ghost'} onClick={() => { setMode('repeat'); setRepeatOf(null); setCopyOf(null) }}>Repeat</button>
             </div>
@@ -454,10 +468,8 @@ export default function OrderForm() {
               </div>
               <ErpSearchInput field="mis" label="MIS numbers" placeholder="12345, 12346" plant={f.plant} date={f.order_date}
                 value={f.mis} onChange={(v) => set({ mis: v })} onPick={pickMis} />
-              <ErpSearchInput field="job" label="Job codes" placeholder="1234-1, 1250-1" plant={f.plant} date={f.order_date} multi
-                value={f.job_code} onChange={(v) => set({ job_code: v })} onPick={pickJob}>
-                <FmsJobsCheck toolType={toolType} plant={f.plant} date={f.order_date} codes={jobList(f.job_code)} orderId={id} />
-              </ErpSearchInput>
+              <JobsBox toolType={toolType} plant={f.plant} date={f.order_date} orderId={id} label="Job codes" placeholder="1234-1"
+                value={f.job_code} typing={jobTyping} onTyping={setJobTyping} onPick={pickJob} onAdd={addJob} onRemove={removeJob} />
               {txt('so_no', 'Sales order / unordered no. (if no job card yet)', { placeholder: 'SL01234_26_27 or UN-004300' })}
               <ClientInput plant={f.plant} value={f.client} onChange={(v) => set({ client: v })} />
               <div className="sm:col-span-2">

@@ -109,15 +109,13 @@ export type ErpHit = {
 /** The part of the MIS box being typed: the text after the last comma. */
 export const lastToken = (v: string) => v.split(/[,&/]/).pop()!.trim()
 
-/** The job numbers of the Job number box, which takes several, comma separated. */
+/** The job numbers chosen for an order (the forms keep them as one comma-separated text). */
 export const jobList = (v: string) => v.split(',').map((x) => x.trim()).filter(Boolean)
 
-/** A picked job number put in place of the one being typed (the text after the last comma). */
-export function withPickedJob(v: string, code: string) {
-  const parts = v.split(',')
-  parts.pop()
-  const codes = parts.map((x) => x.trim()).filter(Boolean)
-  if (!codes.some((c) => c.toUpperCase() === code.toUpperCase())) codes.push(code)
+/** The chosen job numbers with one more, each once. */
+export function withJob(v: string, code: string) {
+  const codes = jobList(v)
+  for (const c of jobList(code)) if (!codes.some((x) => x.toUpperCase() === c.toUpperCase())) codes.push(c)
   return codes
 }
 
@@ -126,10 +124,10 @@ export function withPickedJob(v: string, code: string) {
  * field 'mis' lists the products whose MIS number starts with it, field 'job' the
  * job cards whose number starts with it. Nothing listed means it is not in the ERP.
  */
-export function ErpSearchInput({ field, plant, date, value, onChange, onPick, label, placeholder, required, multi, children }: {
+export function ErpSearchInput({ field, plant, date, value, onChange, onPick, label, placeholder, required, onEnter, children }: {
   field: 'mis' | 'job'; plant: string; date: string; value: string; onChange: (v: string) => void
   onPick: (h: ErpHit) => void; label: string; placeholder?: string; required?: boolean
-  multi?: boolean // several job numbers, comma separated: the list is for the one being typed
+  onEnter?: (hits: ErpHit[]) => void // Enter with nothing marked in the list
   children?: import('react').ReactNode // shown under the box
 }) {
   const box = useRef<HTMLInputElement>(null)
@@ -139,7 +137,7 @@ export function ErpSearchInput({ field, plant, date, value, onChange, onPick, la
   const [err, setErr] = useState('')
   const [at, setAt] = useState(-1)
   const [pos, setPos] = useState<{ left: number; top: number; width: number; maxHeight: number } | null>(null)
-  const q = field === 'mis' ? lastToken(value) : multi ? value.split(',').pop()!.trim() : value.trim()
+  const q = field === 'mis' ? lastToken(value) : value.trim()
   const ready = q.length >= 3
 
   useEffect(() => {
@@ -192,6 +190,7 @@ export function ErpSearchInput({ field, plant, date, value, onChange, onPick, la
           else if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setAt((i) => Math.min(i + 1, list.length - 1)) }
           else if (e.key === 'ArrowUp') { e.preventDefault(); setAt((i) => Math.max(i - 1, 0)) }
           else if (e.key === 'Enter' && open && list[at]) { e.preventDefault(); pick(list[at]) }
+          else if (e.key === 'Enter' && onEnter) { e.preventDefault(); onEnter(list) }
         }} />
       {ready && !busy && !err && hits && hits.length === 0 && (
         <p className="text-xs text-red-700">{field === 'mis' ? `No MIS number starting ${q} in the ERP` : `No job card ${q} in the ERP (this year and last)`}</p>

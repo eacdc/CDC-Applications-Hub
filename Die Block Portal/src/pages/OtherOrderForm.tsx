@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { get, inr, post, put, TOOL_LABEL, plantName, dropOffsFor, dropOffAfter, type SettingsDoc, type Vendor } from '../api'
-import { FmsJobsCheck } from '../fmsJobs'
-import { ClientInput, ErpSearchInput, ProductInput, jobList, withPickedJob, type ErpHit } from '../erp'
+import { JobsBox, keepsFmsJob } from '../fmsJobs'
+import { ClientInput, ProductInput, jobList, withJob, type ErpHit } from '../erp'
 import type { FmsTool } from './OrderForm'
 import { useAuth } from '../auth'
 import { AREAS, UnitInput, UnitPicker, useUnit, alsoIn } from '../units'
@@ -69,7 +69,7 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
   const isFoil = toolType === 'foil_work'
   const [f, setF] = useState<Form>(EMPTY)
   const [no, setNo] = useState('')
-  // the other Prepress FMS jobs this PO is for
+  const [jobTyping, setJobTyping] = useState('') // in the job box, not chosen yet
   const [numberEdited, setNumberEdited] = useState(false)
   const [repeatNo, setRepeatNo] = useState(0)
   const [erpName, setErpName] = useState('') // the description last filled from the ERP, replaced by the next pick
@@ -164,13 +164,20 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
   // the ERP type-ahead: a job card fills the job number, the client, and the description (unless typed by hand)
   function pickJob(h: ErpHit) {
     if (!h.job_no) return
-    const codes = withPickedJob(f.job_code, h.job_no)
+    const codes = withJob(f.job_code, h.job_no)
+    setJobTyping('')
     // more jobs on one PO: the first job names the client and the description
     if (codes.length > 1) return set({ job_code: codes.join(', '), client: f.client || h.client || '' })
     const typed = f.description.trim() && f.description !== erpName
     set({ job_code: codes.join(', '), client: h.client ?? f.client, ...(typed || !h.product ? {} : { description: h.product }) })
     if (!typed && h.product) setErpName(h.product)
   }
+
+  function addJob(code: string) {
+    set({ job_code: withJob(f.job_code, code).join(', ') })
+    setJobTyping('')
+  }
+  const removeJob = (code: string) => set({ job_code: jobList(f.job_code).filter((c) => c !== code).join(', ') })
 
   async function save() {
     setError('')
@@ -184,7 +191,7 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
             quantity: f.quantity, rate: f.rate, delivery_date: f.delivery_date || null }
         : { requested_by: f.requested_by, sq_inch: f.sq_inch },
       main_pdf: null, extra_files: extras.map((x) => x.file_id), figures: {},
-      fms_tool_id: editing ? null : fms?.id ?? null, copied_from: editing ? null : copyFrom,
+      fms_tool_id: !editing && fms && keepsFmsJob(fms.job_no, f.job_code) ? fms.id : null, copied_from: editing ? null : copyFrom,
     }
     setBusy('Saving…')
     try {
@@ -203,6 +210,7 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
     !f.vendor_id && 'vendor', !f.order_date && 'order date', f.description.trim().length < 3 && (isFoil ? 'job name' : 'description'),
     isFoil && !num(f.quantity) && 'quantity', isFoil && !num(f.rate) && 'rate',
     dropOffsFor(f.plant).length > 1 && !f.drop_off && !(editing && orig && !orig.drop_off) && 'drop-off location',
+    jobTyping.trim() && `job ${jobTyping.trim()}: press Enter to add it, or clear it`,
   ].filter(Boolean) as string[]
 
   // a plant with one drop-off location fills it in; a plant change clears one the new plant does not have
@@ -256,10 +264,8 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
             </select>
             {!choices.length && <p className="text-xs text-amber-700">No vendor supplies {TOOL_LABEL[toolType]}: tick it on the vendor (Vendors page).</p>}
           </div>
-          <ErpSearchInput field="job" label="Job numbers" placeholder={isFoil ? 'J01234_26_27, J01250_26_27' : 'J01234, J01250'} plant={f.plant} date={f.order_date} multi
-            value={f.job_code} onChange={(v) => set({ job_code: v })} onPick={pickJob}>
-            <FmsJobsCheck toolType={toolType} plant={f.plant} date={f.order_date} codes={jobList(f.job_code)} orderId={id} />
-          </ErpSearchInput>
+          <JobsBox toolType={toolType} plant={f.plant} date={f.order_date} orderId={id} label="Job numbers" placeholder={isFoil ? 'J01234_26_27' : 'J01234'}
+            value={f.job_code} typing={jobTyping} onTyping={setJobTyping} onPick={pickJob} onAdd={addJob} onRemove={removeJob} />
           {txt('so_no', 'Sales order / unordered no. (if no job card yet)', { placeholder: 'SL01234_26_27 or UN-004300' })}
           <ClientInput plant={f.plant} value={f.client} onChange={(v) => set({ client: v })} />
           <div className="sm:col-span-2 md:col-span-4">
