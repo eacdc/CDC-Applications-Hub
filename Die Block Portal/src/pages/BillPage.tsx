@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ddmmyyyy, get, inr, post, put, href } from '../api'
 import { useAuth } from '../auth'
+import { OrderPicker, poTokens, type OrderBrief } from '../orderPicker'
 import { BillBadge, ReadBadge, WAITING } from './Bills'
 
 type Item = { label: string; qty: number | null; unit: string | null; rate: number | null; amount: number | null; size_cm: number[] | null; code?: string | null }
@@ -14,7 +15,6 @@ type Check = {
   key: string; code: string; label: string; line: number | null; passed: boolean; message: string; blocking: boolean
   reason: string | null; reason_by_name: string | null; reason_at: string | null
 }
-type OrderBrief = { id: string; order_code: string; order_date: string | null; description: string; tentative: number | null; repeat_no: number }
 type Bill = {
   id: string; vendor_name: string; status: string; scan_file: string; scan_pages: string[]; scan_type: string
   invoice_no: string | null; invoice_date: string | null; po_numbers: string[]; lines: Line[]
@@ -47,7 +47,8 @@ function toForm(b: Bill): Form {
 function toBody(f: Form) {
   return {
     invoice_no: f.invoice_no, invoice_date: f.invoice_date,
-    po_numbers: f.po_numbers.split(/[\s,&/]+/).filter(Boolean),
+    // '2805 TO 2807' stays one entry: the server makes it every number of the range
+    po_numbers: f.po_numbers.replace(/(\d)\s*to\s*(\d)/gi, '$1_TO_$2').split(/[\s,&/]+/).filter(Boolean).map((x) => x.replace('_TO_', ' TO ')),
     lines: f.lines.map((l) => ({ description: l.description, items: l.items, line_total: l.line_total, order_id: l.order_id || null, split_from: l.split_from ?? null })),
     header_charges: f.header_charges.filter((h) => h.label.trim()).map((h) => ({ label: h.label, amount: n(h.amount) })),
     taxable_value: n(f.taxable_value), cgst: n(f.cgst) ?? 0, sgst: n(f.sgst) ?? 0, igst: n(f.igst) ?? 0,
@@ -104,10 +105,14 @@ export default function BillPage() {
     }
   }
 
-  const orderLabel = (oid: string) => {
-    const o = b.orders[oid]
-    if (!o) return oid
-    return `${o.order_code} · ${ddmmyyyy(o.order_date)} · tentative ${o.tentative != null ? inr(o.tentative) : 'none'}`
+  const poNumbers = poTokens(f.po_numbers)
+  // PO numbers on the bill that no order offered here has: the reason a line cannot be mapped
+  const missingPos = editable && f.lines.some((l) => !l.order_id)
+    ? poNumbers.filter((p) => !Object.values(b.orders).some((o) => o.tool_no === p)) : []
+  /** The plate or block size of a line, in cm. */
+  const sizeOf = (l: Line): [number, number] | null => {
+    const z = l.items.find((it) => it.size_cm?.length === 2)?.size_cm
+    return z ? [z[0], z[1]] : null
   }
   const lineChecks = (i: number) => b.checks.filter((c) => c.line === i && !c.passed)
   const linesSum = f.lines.reduce((t, l) => t + (l.line_total ?? 0), 0)
@@ -163,11 +168,17 @@ export default function BillPage() {
               <input className="input" type="date" disabled={!editable} value={f.invoice_date} onChange={(e) => setF({ ...f, invoice_date: e.target.value })} /></div>
             <div><label className="label">PO numbers quoted</label>
               <input className="input" disabled={!editable} value={f.po_numbers} onChange={(e) => setF({ ...f, po_numbers: e.target.value })} /></div>
+            {missingPos.length > 0 && (
+              <p className="col-span-full rounded bg-amber-50 p-2 text-xs text-amber-900">
+                PO {missingPos.join(', ')}: not among this vendor's open orders. It may not be entered yet, be under another vendor, or be billed already.
+              </p>
+            )}
             {b.vendor_name_on_bill && <p className="col-span-full text-xs text-slate-500">Supplier on the bill: {b.vendor_name_on_bill}</p>}
           </div>
 
           {f.lines.map((l, i) => {
             const opts = [...new Set([...(l.options ?? []), ...(l.order_id ? [l.order_id] : []), ...b.candidate_ids])]
+            const usedOn = Object.fromEntries(f.lines.flatMap((x, j) => (x.order_id && j !== i ? [[x.order_id, j + 1]] : [])))
             const bad = lineChecks(i)
             return (
               <div key={i} className={`card space-y-2 ${bad.length ? 'border-red-300' : ''}`}>
@@ -179,11 +190,9 @@ export default function BillPage() {
                 </div>
                 <div>
                   <label className="label">Order {l.needs_pick && <span className="text-amber-700">· more than one open order matches; pick the right one</span>}</label>
-                  <select className={`input ${l.needs_pick ? 'border-amber-400 bg-amber-50' : ''}`} disabled={!editable} value={l.order_id ?? ''}
-                    onChange={(e) => setLine(i, { order_id: e.target.value || null, needs_pick: false })}>
-                    <option value="">— not mapped —</option>
-                    {opts.map((oid) => <option key={oid} value={oid}>{orderLabel(oid)}</option>)}
-                  </select>
+                  <OrderPicker orders={opts.map((oid) => b.orders[oid]).filter(Boolean)} value={l.order_id} disabled={!editable} warn={!!l.needs_pick}
+                    poNumbers={poNumbers} options={l.options ?? []} size={sizeOf(l)} usedOn={usedOn}
+                    onChange={(order_id) => setLine(i, { order_id, needs_pick: false })} />
                 </div>
                 {/* on a phone: each item on its own, the name above its figures */}
                 <div className="space-y-2 sm:hidden">
