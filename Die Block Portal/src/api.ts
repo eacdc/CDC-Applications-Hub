@@ -85,12 +85,14 @@ export type User = { id: string; name: string; email: string; roles: Role[]; act
 export type Vendor = {
   id: string; name: string; aliases: string[]; address: string; gstin: string; state: string
   email: string; tool_types: string[]; active: boolean; rate_cards: string[]
+  formulas?: Record<string, string> // how each tool type is priced now
 }
 export type RateCard = {
   id: string; vendor_id: string; tool_type: string; formula: string; valid_from: string
   valid_to: string | null; rates: Record<string, number>; boards: Record<string, { w_in: number; h_in: number }>
   special_items: { label: string; unit: string; rate: number }[]
   header_charges: { label: string; max: number }[]; tolerance_pct: number | null
+  item_aliases?: Record<string, string[]>
 }
 export type SettingsDoc = { tolerance_pct: number; lists: Record<string, string[]>; company: Record<string, string> }
 

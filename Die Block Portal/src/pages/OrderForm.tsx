@@ -5,7 +5,7 @@ import { get, inr, post, put, TOOL_LABEL, TYPE_GROUPS, plantName, dropOffsFor, d
 import OtherOrderForm from './OtherOrderForm'
 import { toolNumber } from './Register'
 import { ClientInput, ErpSearchInput, ProductInput, jobList, jobNumber, withJob, type ErpHit } from '../erp'
-import { UnitInput, UnitPicker, useUnit, alsoIn, showSize, squared } from '../units'
+import { AREAS, UnitInput, UnitPicker, useUnit, alsoIn, showSize, squared } from '../units'
 import { JobsBox, keepsFmsJob } from '../fmsJobs'
 
 type Measurement = Record<string, any> & { method: string; warnings: string[] }
@@ -48,7 +48,7 @@ const EMPTY = {
   l: '', b: '', h: '',
   board: '', machine: '', wood_size: '', pertinax: 'NO', nick: 'NO', emboss: 'NO', attached: 'PDF',
   width_cm: '', height_cm: '', pieces: '1', thickness: '7 MM', metal: 'BRASS',
-  total_in: '', perforation_in: '',
+  total_in: '', perforation_in: '', sq_inch: '',
 }
 type Form = typeof EMPTY
 
@@ -86,7 +86,7 @@ function fromOrder(o: any): Form {
     pertinax: s.pertinax ?? 'NO', nick: s.nick ?? 'NO', emboss: s.emboss ?? 'NO', attached: s.attached ?? 'PDF',
     width_cm: str(s.width_cm), height_cm: str(s.height_cm), pieces: str(s.pieces ?? 1),
     thickness: s.thickness ?? '7 MM', metal: s.metal ?? 'BRASS',
-    total_in: str(used.total_in), perforation_in: str(used.perforation_in),
+    total_in: str(used.total_in), perforation_in: str(used.perforation_in), sq_inch: str(s.sq_inch),
   }
 }
 
@@ -127,11 +127,14 @@ export default function OrderForm() {
   const [dimUnit, setDimUnit] = useUnit('mm')
   const [sizeUnit, setSizeUnit] = useUnit('cm')
   const [ruleUnit, setRuleUnit] = useUnit('in')
+  const [areaUnit, setAreaUnit] = useUnit('sq in')
 
   const vendors = useQuery({ queryKey: ['vendors'], queryFn: () => get<Vendor[]>('/api/vendors') })
   const settings = useQuery({ queryKey: ['settings'], queryFn: () => get<SettingsDoc>('/api/settings') })
   const lists = settings.data?.lists ?? {}
   const choices = (vendors.data ?? []).filter((v) => v.active && v.tool_types.includes(toolType))
+  // most vendors charge a cutting die by its rule length, some by the square inch
+  const byArea = toolType === 'die' && vendors.data?.find((v) => v.id === f.vendor_id)?.formulas?.die === 'per_sq_inch'
   const set = (patch: Partial<Form>) => setF((x) => ({ ...x, ...patch }))
 
   // load the order being edited
@@ -273,12 +276,12 @@ export default function OrderForm() {
   }
 
   // live tentative value
-  const figures = toolType === 'die'
+  const figures = byArea ? { sq_inch: num(f.sq_inch) } : toolType === 'die'
     ? { total_in: num(f.total_in), perforation_in: num(f.perforation_in) ?? 0, wood_size: f.wood_size }
     : { width_cm: num(f.width_cm), height_cm: num(f.height_cm), pieces: num(f.pieces) ?? 1 }
   const figKey = JSON.stringify([f.vendor_id, toolType, f.order_date, figures])
   useEffect(() => {
-    const ready = f.vendor_id && (toolType === 'die' ? figures.total_in != null : figures.width_cm != null && figures.height_cm != null)
+    const ready = f.vendor_id && (byArea ? figures.sq_inch != null : toolType === 'die' ? figures.total_in != null : figures.width_cm != null && figures.height_cm != null)
     if (!ready) return setEst(null)
     const t = setTimeout(() => {
       post<Estimate>('/api/measure/estimate', { vendor_id: f.vendor_id, tool_type: toolType, on: f.order_date, figures })
@@ -336,7 +339,8 @@ export default function OrderForm() {
       ups: num(f.ups), ups_mixed: f.ups_mixed,
       dimension_mm: isDie && f.l && f.b ? { l: num(f.l), b: num(f.b), h: num(f.h) } : null,
       spec: isDie
-        ? { board: f.board, machine: f.machine, wood_size: f.wood_size, pertinax: f.pertinax, nick: f.nick, emboss: f.emboss, attached: f.attached }
+        ? { board: f.board, machine: f.machine, wood_size: f.wood_size, pertinax: f.pertinax, nick: f.nick, emboss: f.emboss, attached: f.attached,
+            ...(byArea ? { sq_inch: f.sq_inch } : {}) }
         : { attached: f.attached, width_cm: f.width_cm, height_cm: f.height_cm,
             ...(toolType === 'foil_block' ? { pieces: f.pieces, thickness: f.thickness, metal: f.metal } : {}) },
       description: desc, main_pdf: main?.file_id ?? null, extra_files: extras.map((x) => x.file_id),
@@ -368,7 +372,7 @@ export default function OrderForm() {
     !f.vendor_id && 'vendor', !f.order_date && 'order date', !main && !orig?.legacy && 'main PDF',
     dropOffsFor(f.plant).length > 1 && !f.drop_off && !(editing && orig && !orig.drop_off) && 'drop-off location',
     desc.trim().length < 3 && 'description',
-    isDie && !f.total_in && main && 'rule length',
+    isDie && !byArea && !f.total_in && main && 'rule length',
     !isDie && (!f.width_cm || !f.height_cm) && main && 'size',
     jobTyping.trim() && `job ${jobTyping.trim()}: press Enter to add it, or clear it`,
   ].filter(Boolean) as string[]
@@ -503,6 +507,13 @@ export default function OrderForm() {
                 {sel('pertinax', lists.pertinax, 'Pertinax')}
                 {sel('nick', lists.nick, 'Nick')}
                 {sel('emboss', lists.emboss, 'Emboss')}
+                {byArea && (
+                  <div>
+                    <label className="label">Area <UnitPicker units={AREAS} value={areaUnit} onChange={setAreaUnit} /></label>
+                    <UnitInput value={f.sq_inch} base="sq in" unit={areaUnit} placeholder="for the value" onChange={(v) => set({ sq_inch: v })} />
+                    <p className="text-xs text-slate-500">This vendor charges by the square inch.</p>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="card grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
@@ -551,7 +562,7 @@ export default function OrderForm() {
                   {(['total_in', 'perforation_in'] as const).map((k) => (
                     <div key={k}>
                       <label className="label">{k === 'total_in' ? 'Total rule' : 'Of which perforation'}
-                        <UnitPicker value={ruleUnit} onChange={setRuleUnit} />{k === 'total_in' && <Star />}</label>
+                        <UnitPicker value={ruleUnit} onChange={setRuleUnit} />{k === 'total_in' && !byArea && <Star />}</label>
                       <UnitInput value={f[k]} base="in" unit={ruleUnit} onChange={(v) => set({ [k]: v })} />
                     </div>
                   ))}
@@ -574,12 +585,12 @@ export default function OrderForm() {
 
             <div className="card space-y-1">
               <h2 className="font-semibold">Tentative value</h2>
-              {!est && <p className="text-sm text-slate-500">Shown once the PDF is measured and a vendor is chosen.</p>}
+              {!est && <p className="text-sm text-slate-500">{byArea ? 'Shown once the area is typed.' : 'Shown once the PDF is measured and a vendor is chosen.'}</p>}
               {est && (est.available ? (
                 <table className="tbl"><tbody>
                   {est.lines.map((l) => (
                     <tr key={l.label}>
-                      <td>{l.label}<div className="text-xs text-slate-500">{l.qty} {l.unit} × {inr(l.rate)}{alsoIn(l.qty, l.unit, isDie ? ruleUnit : squared(sizeUnit))}</div></td>
+                      <td>{l.label}<div className="text-xs text-slate-500">{l.qty} {l.unit} × {inr(l.rate)}{alsoIn(l.qty, l.unit, byArea ? areaUnit : isDie ? ruleUnit : squared(sizeUnit))}</div></td>
                       <td className="text-right">{inr(l.amount)}</td>
                     </tr>
                   ))}
