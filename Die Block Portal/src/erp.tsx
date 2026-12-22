@@ -112,10 +112,24 @@ export const lastToken = (v: string) => v.split(/[,&/]/).pop()!.trim()
 /** The job numbers chosen for an order (the forms keep them as one comma-separated text). */
 export const jobList = (v: string) => v.split(',').map((x) => x.trim()).filter(Boolean)
 
-/** The chosen job numbers with one more, each once. */
+/** A typed range of whole job numbers, '1201-1204' or 'J1201 to J1204' -> each number. Anything else ('1234-1') -> itself. */
+export function expandJobRange(code: string): string[] {
+  const m = /^\s*J?0*(\d{3,6})\s*(?:-|to)\s*J?0*(\d{3,6})\s*$/i.exec(code)
+  const [from, to] = m ? [Number(m[1]), Number(m[2])] : [0, 0]
+  if (to <= from || to - from > 30) return [code]
+  return Array.from({ length: to - from + 1 }, (_, i) => String(from + i))
+}
+
+/** The chosen job numbers with one more (or a range of them), each once. */
 export function withJob(v: string, code: string) {
   const codes = jobList(v)
-  for (const c of jobList(code)) if (!codes.some((x) => x.toUpperCase() === c.toUpperCase())) codes.push(c)
+  for (const typed of jobList(code)) {
+    const range = expandJobRange(typed)
+    for (const c of range) {
+      // a range leaves out the jobs already chosen, however they are written (1203-1)
+      if (!codes.some((x) => x.toUpperCase() === c.toUpperCase() || (range.length > 1 && jobNumber(x) === c))) codes.push(c)
+    }
+  }
   return codes
 }
 

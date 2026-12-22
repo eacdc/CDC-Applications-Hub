@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { get } from './api'
-import { ErpSearchInput, jobList, jobNumber, type ErpHit } from './erp'
+import { ErpSearchInput, expandJobRange, jobList, jobNumber, type ErpHit } from './erp'
 
 /** A Prepress FMS job a PO can be for (GET /api/fms-tools). */
 export type FmsJob = {
@@ -41,6 +41,7 @@ export function JobsBox({ toolType, plant, date, orderId, label, placeholder, va
   const found = new Map((match.data ?? []).map((m) => [m.code, m.tools]))
   const anyInFms = codes.some((c) => found.get(c)?.length)
   const typed = typing.trim()
+  const range = expandJobRange(typed)
 
   function change(v: string) {
     const cut = v.lastIndexOf(',')
@@ -51,6 +52,7 @@ export function JobsBox({ toolType, plant, date, orderId, label, placeholder, va
   }
   function enter(hits: ErpHit[]) {
     if (!typed) return
+    if (range.length > 1) return onAdd(typed)
     const same = hits.filter((h) => h.job_no && jobNumber(h.job_no) === jobNumber(typed))
     if (same.length === 1) onPick(same[0])
     else onAdd(typed)
@@ -66,7 +68,7 @@ export function JobsBox({ toolType, plant, date, orderId, label, placeholder, va
     <ErpSearchInput field="job" label={label} placeholder={codes.length ? 'Add another job' : placeholder} plant={plant} date={date}
       value={typing} onChange={change} onPick={onPick} onEnter={enter}>
       {typed && (
-        <button type="button" className="mt-1 text-xs text-brand-600 underline" onClick={() => onAdd(typed)}>Add {typed} as typed</button>
+        <button type="button" className="mt-1 text-xs text-brand-600 underline" onClick={() => onAdd(typed)}>{range.length > 1 ? `Add ${range.length} jobs: ${range[0]} to ${range[range.length - 1]}` : `Add ${typed} as typed`}</button>
       )}
       {codes.length > 0 && (
         <ul className="mt-1.5 space-y-1">
