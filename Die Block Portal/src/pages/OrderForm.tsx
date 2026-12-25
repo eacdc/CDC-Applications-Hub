@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { get, inr, post, put, TOOL_LABEL, TYPE_GROUPS, plantName, dropOffsFor, dropOffAfter, canRepeat, isPackaging, ddmmyyyy, type SettingsDoc, type Vendor, href } from '../api'
 import OtherOrderForm from './OtherOrderForm'
 import { toolNumber } from './Register'
-import { ClientInput, ErpSearchInput, ProductInput, jobList, jobNumber, withJob, type ErpHit } from '../erp'
+import { ClientInput, ErpSearchInput, ProductInput, findJob, jobList, jobNumber, withJob, type ErpHit } from '../erp'
 import { AREAS, UnitInput, UnitPicker, useUnit, alsoIn, showSize, squared } from '../units'
 import { JobsBox, keepsFmsJob } from '../fmsJobs'
 
@@ -319,8 +319,22 @@ export default function OrderForm() {
   }
 
   function addJob(code: string) {
-    set({ job_code: withJob(f.job_code, code).join(', ') })
+    const before = jobList(f.job_code)
+    const codes = withJob(f.job_code, code)
+    set({ job_code: codes.join(', ') })
     setJobTyping('')
+    // typed, not picked: the MIS number, client and product still come from the ERP
+    for (const c of codes.filter((x) => !before.includes(x))) {
+      findJob(c, f.plant, f.order_date).then((h) => {
+        if (!h) return
+        setF((x) => {
+          if (!jobList(x.job_code).includes(c)) return x // taken off meanwhile
+          const mis = misList(x.mis)
+          if (h.mis && !mis.includes(h.mis)) { mis.push(h.mis); misOfJob.current.set(c, h.mis) }
+          return { ...x, mis: mis.join(', '), client: x.client.trim() || (h.client ?? ''), product: x.product.trim() || (h.product ?? '') }
+        })
+      })
+    }
   }
   function removeJob(code: string) {
     const mis = misOfJob.current.get(code)

@@ -133,6 +133,20 @@ export function withJob(v: string, code: string) {
   return codes
 }
 
+/** The job card of a job number that was typed, not picked from the list: the newest of that number. null: not found, or the ERP cannot be read. */
+export async function findJob(code: string, plant: string, date: string): Promise<ErpHit | null> {
+  // only a plain job number: '1234', '1234-1', 'J01234_26_27', 'J01234/26-27'
+  if (!/^\s*J?0*\d{3,6}(?:[-_ /]\d{1,2}|[_/]\d{2}[_-]\d{2})?\s*$/i.test(code)) return null
+  const p = new URLSearchParams({ field: 'job', q: code.trim(), plant })
+  if (date) p.set('date', date)
+  try {
+    const hits = await get<ErpHit[]>(`/api/erp/search?${p}`)
+    return hits.find((h) => h.job_no && jobNumber(h.job_no) === jobNumber(code)) ?? null
+  } catch {
+    return null // the order can still be typed in
+  }
+}
+
 /**
  * A box that looks the ERP up while typing (from the third character):
  * field 'mis' lists the products whose MIS number starts with it, field 'job' the

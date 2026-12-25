@@ -24,6 +24,8 @@ type Bill = {
   orders: Record<string, OrderBrief>; candidate_ids: string[]; uploaded_by: string; uploaded_by_name?: string
   confirmed_by_name?: string; approved_by_name?: string; rejected_reason?: string; vendor_name_on_bill?: string
   read_state: string; queue_position: number | null
+  same_bills?: { id: string | null; invoice_no: string; invoice_date: string | null; status: string | null }[] // this bill, uploaded or registered before
+  billed_orders?: Record<string, { order_code: string; invoice_no: string | null; billed_date: string | null }[]> // by saved line: the orders it names that are billed already
 }
 type Form = {
   invoice_no: string; invoice_date: string; po_numbers: string; lines: Line[]
@@ -148,6 +150,19 @@ export default function BillPage() {
       {open && !waiting && b.extraction?.error && <p className="rounded bg-amber-50 p-2 text-sm text-amber-800">{b.extraction.error}</p>}
       {b.notes?.map((x) => <p key={x} className="rounded bg-blue-50 p-2 text-sm text-blue-800">{x}</p>)}
 
+      {editable && !!b.same_bills?.length && (
+        <div className="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <p className="font-semibold">This bill is already in the portal</p>
+          {b.same_bills.map((x, i) => (
+            <p key={x.id ?? i}>
+              {x.id ? <Link className="text-brand-600 underline" to={`/bills/${x.id}`}>{x.invoice_no}</Link> : x.invoice_no}
+              {x.invoice_date ? ` of ${ddmmyyyy(x.invoice_date)}` : ''}{x.id ? <> <BillBadge status={x.status ?? ''} /></> : ' (from the old register)'}
+            </p>
+          ))}
+          <p>If this is the same bill uploaded again, reject this copy.</p>
+        </div>
+      )}
+
       <div className="grid gap-4 xl:grid-cols-2">
         <div className="card space-y-2 self-start xl:sticky xl:top-2">
           <div className="flex items-center gap-2 text-sm">
@@ -180,6 +195,9 @@ export default function BillPage() {
             const opts = [...new Set([...(l.options ?? []), ...(l.order_id ? [l.order_id] : []), ...b.candidate_ids])]
             const usedOn = Object.fromEntries(f.lines.flatMap((x, j) => (x.order_id && j !== i ? [[x.order_id, j + 1]] : [])))
             const bad = lineChecks(i)
+            // matched by the text: lines may have been removed or edited since the bill was read
+            const at = b.lines.findIndex((x) => x.description === l.description)
+            const billed = editable && !l.order_id ? b.billed_orders?.[at] ?? [] : []
             return (
               <div key={i} className={`card space-y-2 ${bad.length ? 'border-red-300' : ''}`}>
                 <div className="flex items-start gap-2">
@@ -193,6 +211,11 @@ export default function BillPage() {
                   <OrderPicker orders={opts.map((oid) => b.orders[oid]).filter(Boolean)} value={l.order_id} disabled={!editable} warn={!!l.needs_pick}
                     poNumbers={poNumbers} options={l.options ?? []} size={sizeOf(l)} usedOn={usedOn}
                     onChange={(order_id) => setLine(i, { order_id, needs_pick: false })} />
+                  {billed.length > 0 && (
+                    <p className="mt-1 rounded bg-amber-50 p-2 text-xs text-amber-900">
+                      {billed.map((o) => `${o.order_code} is already billed${o.invoice_no ? ` on ${o.invoice_no}` : ''}${o.billed_date ? ` (${ddmmyyyy(o.billed_date)})` : ''}`).join('; ')}, so it is not in this list.
+                    </p>
+                  )}
                 </div>
                 {/* on a phone: each item on its own, the name above its figures */}
                 <div className="space-y-2 sm:hidden">
