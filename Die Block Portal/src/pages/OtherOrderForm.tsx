@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { get, inr, post, put, TOOL_LABEL, plantName, dropOffsFor, dropOffAfter, type SettingsDoc, type Vendor } from '../api'
 import { JobsBox, keepsFmsJob } from '../fmsJobs'
-import { ClientInput, ProductInput, jobList, withJob, type ErpHit } from '../erp'
+import { ClientInput, ProductInput, findJob, jobList, withJob, type ErpHit } from '../erp'
 import type { FmsTool } from './OrderForm'
 import { useAuth } from '../auth'
 import { AREAS, UnitInput, UnitPicker, useUnit, alsoIn } from '../units'
@@ -174,8 +174,18 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
   }
 
   function addJob(code: string) {
-    set({ job_code: withJob(f.job_code, code).join(', ') })
+    const before = jobList(f.job_code)
+    const codes = withJob(f.job_code, code)
+    set({ job_code: codes.join(', ') })
     setJobTyping('')
+    // typed, not picked: the first job's client and description still come from the ERP, where they are empty
+    if (before.length || !codes.length) return
+    findJob(codes[0], f.plant, f.order_date).then((h) => {
+      if (!h) return
+      setF((x) => (jobList(x.job_code).includes(codes[0])
+        ? { ...x, client: x.client.trim() || (h.client ?? ''), description: x.description.trim() || (h.product ?? '') } : x))
+      if (h.product) setErpName(h.product)
+    })
   }
   const removeJob = (code: string) => set({ job_code: jobList(f.job_code).filter((c) => c !== code).join(', ') })
 
