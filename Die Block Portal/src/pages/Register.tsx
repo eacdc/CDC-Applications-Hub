@@ -11,6 +11,7 @@ type Row = {
   ups_mixed: boolean; dimension_mm: { l: number; b: number; h: number | null } | null; received: boolean
   billing_status: string; status: string; invoice_line_value: number | null; legacy_invoice: { no: string } | null
   estimate?: { total: number | null }; legacy: boolean; cancelled: boolean
+  po_group?: { no: string } | null // the shared PO of several tools
 }
 type Page = { total: number; page: number; page_size: number; rows: Row[] }
 type DimHit = {
@@ -126,7 +127,7 @@ export default function Register() {
           <Link key={r.id} to={`/orders/${r.id}`} className={`card block p-3 ${r.cancelled ? 'text-slate-400 line-through' : ''}`}>
             <div className="flex items-center gap-2">
               <span className="font-semibold text-brand-600">{toolNumber(r)}</span>
-              <span className="text-xs text-slate-500">{TOOL_LABEL[r.tool_type]}</span>
+              <span className="text-xs text-slate-500">{TOOL_LABEL[r.tool_type]}{r.po_group ? ` · PO ${r.po_group.no}` : ''}</span>
               <span className="ml-auto"><StatusBadge status={r.status} /></span>
             </div>
             <div className="mt-1 line-clamp-2 break-words text-xs">{r.description}</div>
@@ -155,6 +156,7 @@ export default function Register() {
               <tr key={r.id} className={r.cancelled ? 'text-slate-400 line-through' : 'hover:bg-slate-50'}>
                 <td className="whitespace-nowrap font-medium">
                   <Link className="text-brand-600 hover:underline" to={`/orders/${r.id}`}>{toolNumber(r)}</Link>
+                  {r.po_group && <div className="text-xs font-normal text-slate-500">PO {r.po_group.no}</div>}
                 </td>
                 <td className="whitespace-nowrap text-xs">{TOOL_LABEL[r.tool_type]}</td>
                 <td className="whitespace-nowrap">{ddmmyyyy(r.order_date)}</td>

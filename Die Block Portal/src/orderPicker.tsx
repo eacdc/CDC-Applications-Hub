@@ -6,6 +6,7 @@ export type OrderBrief = {
   id: string; order_code: string; tool_no?: number | null; order_date: string | null; description: string | null
   tentative: number | null; repeat_no: number; jobs?: string[]; mis?: string[]; client?: string | null; product?: string | null
   size_cm?: { w: number; h: number } | null
+  po_group?: string | null // the shared PO it is on, when that PO has several tools
 }
 type Size = [number, number] | null
 
@@ -16,6 +17,49 @@ const sameSize = (o: OrderBrief, z: Size) =>
 /** The PO numbers of the bill as plain numbers: '2805, 2806' -> 2805, 2806. */
 export const poTokens = (text: string) => [...new Set((text.match(/(?<![\d-])\d{1,6}(?![\d-])/g) ?? []).map(Number))]
 
+/** Tick the orders one bill line covers; the line is then split, one for each. */
+export function SplitPicker({ orders, start, total, onSplit, onClose }: {
+  orders: OrderBrief[]; start: string[]; total: number | null; onSplit: (picked: OrderBrief[]) => void; onClose: () => void
+}) {
+  const [picked, setPicked] = useState<string[]>(start)
+  const [text, setText] = useState('')
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean)
+  const found = orders
+    .filter((o) => {
+      const all = [o.order_code, o.po_group, ...(o.jobs ?? []), ...(o.mis ?? []), o.client, o.product, o.description].join(' ').toLowerCase()
+      return words.every((w) => all.includes(w))
+    })
+    .sort((a, b) => Number(start.includes(b.id)) - Number(start.includes(a.id)) || (b.order_date ?? '').localeCompare(a.order_date ?? '')
+      || a.order_code.localeCompare(b.order_code, undefined, { numeric: true }))
+  const chosen = picked.map((id) => orders.find((o) => o.id === id)).filter((o): o is OrderBrief => !!o)
+  const value = chosen.every((o) => o.tentative != null) ? chosen.reduce((t, o) => t + o.tentative!, 0) : null
+  return (
+    <div className="mt-1 rounded-md border border-slate-300 bg-white">
+      <p className="px-3 pt-2 text-sm">Tick every order this line is for. The amount is shared between them.</p>
+      <input className="input rounded-none border-0 border-b" value={text} aria-label="Find an order to split to"
+        placeholder="Find by PO, order, job or MIS number, client or product" onChange={(e) => setText(e.target.value)} />
+      <ul className="max-h-72 overflow-y-auto">
+        {found.slice(0, 40).map((o) => (
+          <li key={o.id} className="border-t border-slate-100 first:border-0">
+            <label className="flex cursor-pointer items-start gap-2 px-3 py-2 hover:bg-slate-100">
+              <input type="checkbox" className="mt-1" checked={picked.includes(o.id)}
+                onChange={(e) => setPicked(e.target.checked ? [...picked, o.id] : picked.filter((x) => x !== o.id))} />
+              <span className="min-w-0"><Details o={o} /></span>
+            </label>
+          </li>
+        ))}
+        {!found.length && <li className="px-3 py-2 text-slate-500">No open order of this vendor matches.</li>}
+        {found.length > 40 && <li className="px-3 py-2 text-xs text-slate-500">{found.length - 40} more: type a number or name to find one.</li>}
+      </ul>
+      <div className="flex flex-wrap items-center gap-2 border-t p-2">
+        <button type="button" className="btn-primary" disabled={chosen.length < 2} onClick={() => onSplit(chosen)}>{chosen.length < 2 ? 'Pick two or more' : `Split into ${chosen.length} lines`}</button>
+        <button type="button" className="btn-ghost" onClick={onClose}>Close</button>
+        {chosen.length > 0 && <span className="text-xs text-slate-500">Billed {inr(total)} · the orders' value {inr(value)}</span>}
+      </div>
+    </div>
+  )
+}
+
 /** Job, MIS, product: what tells one order from another. */
 function Details({ o }: { o: OrderBrief }) {
   const name = o.description || o.product
@@ -23,6 +67,7 @@ function Details({ o }: { o: OrderBrief }) {
     <>
       <div className="flex flex-wrap items-baseline gap-x-2">
         <span className="font-semibold">{o.order_code}</span>
+        {o.po_group && <span>PO {o.po_group}</span>}
         {!!o.jobs?.length && <span>Job {o.jobs.join(', ')}</span>}
         {!!o.mis?.length && <span>MIS {o.mis.join(', ')}</span>}
         {o.size_cm && <span>{o.size_cm.w} × {o.size_cm.h} cm</span>}
@@ -54,7 +99,7 @@ export function OrderPicker({ orders, value, onChange, disabled, warn, poNumbers
   const words = text.toLowerCase().split(/\s+/).filter(Boolean)
   const found = orders
     .filter((o) => {
-      const all = [o.order_code, ...(o.jobs ?? []), ...(o.mis ?? []), o.client, o.product, o.description].join(' ').toLowerCase()
+      const all = [o.order_code, o.po_group, ...(o.jobs ?? []), ...(o.mis ?? []), o.client, o.product, o.description].join(' ').toLowerCase()
       return words.every((w) => all.includes(w))
     })
     .sort((a, b) => rank(b) - rank(a) || (rank(a) > 1 ? a.order_code.localeCompare(b.order_code, undefined, { numeric: true }) : 0)
