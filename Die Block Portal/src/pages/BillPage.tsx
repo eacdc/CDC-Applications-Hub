@@ -3,7 +3,8 @@ import { Link, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ddmmyyyy, get, inr, post, put, href } from '../api'
 import { useAuth } from '../auth'
-import { OrderPicker, poTokens, type OrderBrief } from '../orderPicker'
+import { OrderPicker, SplitPicker, poTokens, type OrderBrief } from '../orderPicker'
+import { splitLine } from '../splitLine'
 import { BillBadge, ReadBadge, WAITING } from './Bills'
 
 type Item = { label: string; qty: number | null; unit: string | null; rate: number | null; amount: number | null; size_cm: number[] | null; code?: string | null }
@@ -76,6 +77,7 @@ export default function BillPage() {
   const [error, setError] = useState('')
   const [page, setPage] = useState(0)
   const [showPassed, setShowPassed] = useState(false)
+  const [splitting, setSplitting] = useState<number | null>(null) // the line being split over several orders
 
   useEffect(() => { if (b) setF(toForm(b)) }, [b])
   if (q.error) return <p className="text-red-600">{(q.error as Error).message}</p>
@@ -115,6 +117,12 @@ export default function BillPage() {
   const sizeOf = (l: Line): [number, number] | null => {
     const z = l.items.find((it) => it.size_cm?.length === 2)?.size_cm
     return z ? [z[0], z[1]] : null
+  }
+  /** The orders to tick first when a line is split: its own order with the rest of that shared PO, or the ones that matched. */
+  const splitStart = (l: Line, usedOn: Record<string, number>) => {
+    const own = l.order_id ? b.orders[l.order_id] : undefined
+    const ids = own?.po_group ? b.candidate_ids.filter((x) => b.orders[x]?.po_group === own.po_group) : l.options?.length ? l.options : l.order_id ? [l.order_id] : []
+    return ids.filter((x) => !(x in usedOn) && b.candidate_ids.includes(x))
   }
   const lineChecks = (i: number) => b.checks.filter((c) => c.line === i && !c.passed)
   const linesSum = f.lines.reduce((t, l) => t + (l.line_total ?? 0), 0)
@@ -204,13 +212,21 @@ export default function BillPage() {
                   <span className="font-semibold">Line {i + 1}</span>
                   <textarea className="input flex-1 font-mono text-xs" rows={2} disabled={!editable} value={l.description}
                     onChange={(e) => setLine(i, { description: e.target.value })} />
-                  {editable && <button className="text-xs text-red-600 hover:underline" onClick={() => setF({ ...f, lines: f.lines.filter((_, j) => j !== i) })}>remove</button>}
+                  {editable && <button className="text-xs text-red-600 hover:underline" onClick={() => { setSplitting(null); setF({ ...f, lines: f.lines.filter((_, j) => j !== i) }) }}>remove</button>}
                 </div>
                 <div>
                   <label className="label">Order {l.needs_pick && <span className="text-amber-700">· more than one open order matches; pick the right one</span>}</label>
                   <OrderPicker orders={opts.map((oid) => b.orders[oid]).filter(Boolean)} value={l.order_id} disabled={!editable} warn={!!l.needs_pick}
                     poNumbers={poNumbers} options={l.options ?? []} size={sizeOf(l)} usedOn={usedOn}
                     onChange={(order_id) => setLine(i, { order_id, needs_pick: false })} />
+                  {editable && splitting !== i && b.candidate_ids.length > 1 && (
+                    <button type="button" className="mt-1 text-xs text-brand-600 hover:underline" onClick={() => setSplitting(i)}>This line is for several tools: split it</button>
+                  )}
+                  {editable && splitting === i && (
+                    <SplitPicker orders={b.candidate_ids.filter((oid) => !(oid in usedOn)).map((oid) => b.orders[oid]).filter(Boolean)}
+                      start={splitStart(l, usedOn)} total={l.line_total} onClose={() => setSplitting(null)}
+                      onSplit={(picked) => { setSplitting(null); setF({ ...f, lines: f.lines.flatMap((x, j) => (j === i ? splitLine(x, picked) : [x])) }) }} />
+                  )}
                   {billed.length > 0 && (
                     <p className="mt-1 rounded bg-amber-50 p-2 text-xs text-amber-900">
                       {billed.map((o) => `${o.order_code} is already billed${o.invoice_no ? ` on ${o.invoice_no}` : ''}${o.billed_date ? ` (${ddmmyyyy(o.billed_date)})` : ''}`).join('; ')}, so it is not in this list.

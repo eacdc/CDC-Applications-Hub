@@ -141,7 +141,7 @@ export default function OrderPage() {
 
   const facts: [string, React.ReactNode][] = [
     ['Order code', <span className="font-mono">{o.order_code}</span>],
-    ['PO number', o.po_no],
+    ['PO number', o.po_no ?? o.po_group?.no],
     ['Tool type', TOOL_LABEL[o.tool_type]],
     ['Plant', plantName(o.plant)],
     ['Drop-off location', o.drop_off],
@@ -238,6 +238,22 @@ export default function OrderPage() {
               )}
             </tbody></table>
           </div>
+
+          {o.po_group && o.po_tools?.length > 0 && (
+            <div className="card">
+              <h2 className="mb-2 font-semibold">Tools on PO {o.po_group.no}</h2>
+              <table className="tbl"><tbody>
+                {o.po_tools.map((x: any) => (
+                  <tr key={x.id} className={x.id === o.id ? 'font-semibold' : ''}>
+                    <td className="whitespace-nowrap"><Link className="text-brand-600 hover:underline" to={`/orders/${x.id}`}>{x.order_code}</Link></td>
+                    <td><StatusBadge status={x.status} /></td>
+                    <td className="text-right">{inr(x.tentative)}</td>
+                  </tr>
+                ))}
+              </tbody></table>
+              <p className="mt-1 text-xs text-slate-500">Each tool is received and billed on its own. They share one PO.</p>
+            </div>
+          )}
 
           <PoCard order={o} />
 

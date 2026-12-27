@@ -51,6 +51,26 @@ const EMPTY = {
   total_in: '', perforation_in: '', sq_inch: '',
 }
 type Form = typeof EMPTY
+/** What each tool of a PO has of its own; the rest of the form (vendor, plant, dates, job) is the same for all of them. */
+const TOOL_KEYS = ['remarks', 'ups', 'ups_mixed', 'l', 'b', 'h', 'board', 'machine', 'wood_size', 'pertinax', 'nick', 'emboss', 'attached',
+  'width_cm', 'height_cm', 'pieces', 'thickness', 'metal', 'total_in', 'perforation_in', 'sq_inch'] as const
+type ToolFields = Pick<Form, (typeof TOOL_KEYS)[number]>
+const toolFields = (f: Form) => Object.fromEntries(TOOL_KEYS.map((k) => [k, f[k]])) as ToolFields
+/** One tool on the PO being entered. The one open in the form lives in the form's own state; the others wait here. */
+type Draft = { key: number; f: ToolFields; desc: string; descEdited: boolean; main: Upload | null; extras: Extra[]; copies: number }
+const MAX_TOOLS = 30
+
+/** The figures the tentative value is worked out from, or null while one is missing. */
+function figuresOf(toolType: string, f: ToolFields, byArea: boolean) {
+  if (byArea) return num(f.sq_inch) == null ? null : { sq_inch: num(f.sq_inch) }
+  if (toolType === 'die') return num(f.total_in) == null ? null : { total_in: num(f.total_in), perforation_in: num(f.perforation_in) ?? 0, wood_size: f.wood_size }
+  return num(f.width_cm) == null || num(f.height_cm) == null ? null : { width_cm: num(f.width_cm), height_cm: num(f.height_cm), pieces: num(f.pieces) ?? 1 }
+}
+/** What tells one tool from another in the list. */
+function toolSummary(toolType: string, f: ToolFields) {
+  if (toolType !== 'die') return [f.width_cm && f.height_cm && `${f.width_cm} × ${f.height_cm} cm`, toolType === 'foil_block' && f.pieces && `${f.pieces} pcs`].filter(Boolean).join(' · ')
+  return [[f.l, f.b, f.h].filter(Boolean).join(' × '), f.ups && `${f.ups} ups`, f.machine, f.wood_size].filter(Boolean).join(' · ')
+}
 
 /** The description used on the PO and in the register, in the sheet's naming style. */
 export function composeDescription(toolType: string, no: string, f: Form): string {
@@ -117,7 +137,12 @@ export default function OrderForm() {
   const [extras, setExtras] = useState<Extra[]>([])
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
-  const [est, setEst] = useState<Estimate | null>(null)
+  const [ests, setEsts] = useState<Record<number, Estimate | null>>({}) // by tool key
+  const [list, setList] = useState<Draft[]>([{ key: 1, f: toolFields(EMPTY), desc: '', descEdited: false, main: null, extras: [], copies: 1 }])
+  const [active, setActive] = useState(1) // the tool open in the form
+  const [copies, setCopies] = useState(1)
+  const lastKey = useRef(1)
+  const [nextNo, setNextNo] = useState('') // the number the next new tool gets
   const [orig, setOrig] = useState<any>(null)
   const [copyOf, setCopyOf] = useState<string | null>(params.get('copy_of')) // foil job work filled in from an old PO
   const [fms, setFms] = useState<FmsTool | null>(null)
@@ -186,6 +211,7 @@ export default function OrderForm() {
     if (editing || mode === 'repeat') return
     get<{ tool_no: number }>(`/api/orders/next-number?tool_type=${toolType}`).then((r) => {
       setToolNo(String(r.tool_no))
+      setNextNo(String(r.tool_no))
       setNumberEdited(false)
     })
   }, [toolType, mode, editing])
@@ -196,17 +222,61 @@ export default function OrderForm() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.data])
 
-  const composed = useMemo(() => composeDescription(toolType, toolNo, f), [toolType, toolNo, f])
+  // several tools on one PO: new packaging tools only
+  const canAdd = !editing && mode === 'new' && isPackaging(toolType)
+  const drafts: Draft[] = list.map((d) => (d.key === active ? { key: active, f: toolFields(f), desc, descEdited, main, extras, copies } : d))
+  const count = drafts.reduce((t, d) => t + d.copies, 0)
+  const several = canAdd && count > 1
+  /** The number a tool is expected to get (its first copy); the server gives the real one on saving. */
+  const numberOf = (key: number) => {
+    const from = drafts.slice(0, drafts.findIndex((d) => d.key === key)).reduce((t, d) => t + d.copies, 0)
+    return several ? (nextNo ? String(Number(nextNo) + from) : '') : toolNo
+  }
+  const ownNo = numberOf(active)
+  const descOf = (d: Draft) => (d.descEdited ? d.desc : composeDescription(toolType, numberOf(d.key), { ...f, ...d.f }))
+
+  function openDraft(d: Draft, all: Draft[]) {
+    setList(all)
+    setActive(d.key)
+    setF((x) => ({ ...x, ...d.f }))
+    setDesc(d.desc); setDescEdited(d.descEdited); setMain(d.main); setExtras(d.extras); setCopies(d.copies)
+  }
+  function addTool(from?: Draft) {
+    lastKey.current += 1
+    const blank = { ...toolFields(EMPTY), machine: lists.machine?.[0] ?? '', wood_size: lists.wood_size?.[0] ?? '', board: lists.board?.[0] ?? '' }
+    const d: Draft = from ? { ...from, key: lastKey.current, copies: 1 } : { key: lastKey.current, f: blank, desc: '', descEdited: false, main: null, extras: [], copies: 1 }
+    const at = from ? drafts.findIndex((x) => x.key === from.key) + 1 : drafts.length
+    openDraft(d, [...drafts.slice(0, at), d, ...drafts.slice(at)])
+  }
+  function removeTool(key: number) {
+    const all = drafts.filter((d) => d.key !== key)
+    if (key === active) openDraft(all[Math.max(0, drafts.findIndex((d) => d.key === key) - 1)], all)
+    else setList(all)
+  }
+  function setHowMany(key: number, n: number) {
+    const v = Math.max(1, Math.min(MAX_TOOLS, Math.trunc(n) || 1))
+    if (key === active) setCopies(v)
+    else setList(drafts.map((d) => (d.key === key ? { ...d, copies: v } : d)))
+  }
+  /** Back to one tool. False when the person keeps the tools already entered. */
+  function dropOthers(): boolean {
+    if (drafts.length > 1 && !confirm(`This removes the ${drafts.length} tools entered on this PO. Go on?`)) return false
+    setList(drafts.filter((d) => d.key === active))
+    setCopies(1)
+    return true
+  }
+
+  const composed = useMemo(() => composeDescription(toolType, ownNo, f), [toolType, ownNo, f])
   useEffect(() => {
     if (!descEdited) setDesc(composed)
   }, [composed, descEdited])
 
   function switchType(t: string) {
+    if (!dropOthers()) return
     setToolType(t)
     setMode('new')
     setRepeatOf(null)
     setMain(null)
-    setEst(null)
     set({ vendor_id: '', width_cm: '', height_cm: '', pieces: '1', total_in: '', perforation_in: '' })
   }
 
@@ -275,21 +345,20 @@ export default function OrderForm() {
     }
   }
 
-  // live tentative value
-  const figures = byArea ? { sq_inch: num(f.sq_inch) } : toolType === 'die'
-    ? { total_in: num(f.total_in), perforation_in: num(f.perforation_in) ?? 0, wood_size: f.wood_size }
-    : { width_cm: num(f.width_cm), height_cm: num(f.height_cm), pieces: num(f.pieces) ?? 1 }
+  // live tentative value of every tool
+  const figures = drafts.map((d) => ({ key: d.key, figures: figuresOf(toolType, d.f, byArea) }))
   const figKey = JSON.stringify([f.vendor_id, toolType, f.order_date, figures])
   useEffect(() => {
-    const ready = f.vendor_id && (byArea ? figures.sq_inch != null : toolType === 'die' ? figures.total_in != null : figures.width_cm != null && figures.height_cm != null)
-    if (!ready) return setEst(null)
-    const t = setTimeout(() => {
-      post<Estimate>('/api/measure/estimate', { vendor_id: f.vendor_id, tool_type: toolType, on: f.order_date, figures })
-        .then(setEst).catch(() => setEst(null))
+    let old = false
+    const t = setTimeout(async () => {
+      const got = await Promise.all(figures.map(async (x) => [x.key, !f.vendor_id || !x.figures ? null
+        : await post<Estimate>('/api/measure/estimate', { vendor_id: f.vendor_id, tool_type: toolType, on: f.order_date, figures: x.figures }).catch(() => null)] as const))
+      if (!old) setEsts(Object.fromEntries(got))
     }, 250)
-    return () => clearTimeout(t)
+    return () => { old = true; clearTimeout(t) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [figKey])
+  const est = ests[active] ?? null
 
   // the ERP type-ahead: picking a product (MIS) or a job card fills client, product, MIS and job code
   const misList = (v: string) => v.split(/[,&/]/).map((x) => x.trim()).filter(Boolean)
@@ -345,25 +414,32 @@ export default function OrderForm() {
   async function save() {
     setError('')
     const isDie = toolType === 'die'
-    const body = {
-      tool_type: toolType, repeat_of: mode === 'repeat' && !editing ? repeatOf : null,
-      tool_no: num(toolNo), number_edited: numberEdited,
+    const shared = {
+      tool_type: toolType,
       plant: f.plant, drop_off: f.drop_off || null, order_date: f.order_date, vendor_id: f.vendor_id, plan_date: f.plan_date || null,
-      remarks: f.remarks, mis_numbers: f.mis ? [f.mis] : [], job_code: jobList(f.job_code)[0] ?? '', more_job_codes: jobList(f.job_code).slice(1), so_no: f.so_no, client: f.client, product: f.product,
-      ups: num(f.ups), ups_mixed: f.ups_mixed,
-      dimension_mm: isDie && f.l && f.b ? { l: num(f.l), b: num(f.b), h: num(f.h) } : null,
-      spec: isDie
-        ? { board: f.board, machine: f.machine, wood_size: f.wood_size, pertinax: f.pertinax, nick: f.nick, emboss: f.emboss, attached: f.attached,
-            ...(byArea ? { sq_inch: f.sq_inch } : {}) }
-        : { attached: f.attached, width_cm: f.width_cm, height_cm: f.height_cm,
-            ...(toolType === 'foil_block' ? { pieces: f.pieces, thickness: f.thickness, metal: f.metal } : {}) },
-      description: desc, main_pdf: main?.file_id ?? null, extra_files: extras.map((x) => x.file_id),
-      figures: isDie ? { total_in: f.total_in, perforation_in: f.perforation_in || 0 } : {},
+      mis_numbers: f.mis ? [f.mis] : [], job_code: jobList(f.job_code)[0] ?? '', more_job_codes: jobList(f.job_code).slice(1), so_no: f.so_no, client: f.client, product: f.product,
       fms_tool_id: !editing && fms && keepsFmsJob(fms.job_no, f.job_code) ? fms.id : null,
     }
+    /** A tool's own part of the order. */
+    const own = (d: Draft) => ({
+      remarks: d.f.remarks, ups: num(d.f.ups), ups_mixed: d.f.ups_mixed,
+      dimension_mm: isDie && d.f.l && d.f.b ? { l: num(d.f.l), b: num(d.f.b), h: num(d.f.h) } : null,
+      spec: isDie
+        ? { board: d.f.board, machine: d.f.machine, wood_size: d.f.wood_size, pertinax: d.f.pertinax, nick: d.f.nick, emboss: d.f.emboss, attached: d.f.attached,
+            ...(byArea ? { sq_inch: d.f.sq_inch } : {}) }
+        : { attached: d.f.attached, width_cm: d.f.width_cm, height_cm: d.f.height_cm,
+            ...(toolType === 'foil_block' ? { pieces: d.f.pieces, thickness: d.f.thickness, metal: d.f.metal } : {}) },
+      description: descOf(d), main_pdf: d.main?.file_id ?? null, extra_files: d.extras.map((x) => x.file_id),
+      figures: isDie ? { total_in: d.f.total_in, perforation_in: d.f.perforation_in || 0 } : {},
+    })
+    const body = several
+      // the number written in a die's description is replaced by the one it gets
+      ? { shared, tools: drafts.map((d) => ({ ...own(d), copies: d.copies, tool_no: num(/^DIE_(\d+)/i.exec(descOf(d))?.[1]) || null })) }
+      : { ...shared, ...own({ ...drafts.find((d) => d.key === active)!, desc, descEdited: true }),
+          repeat_of: mode === 'repeat' && !editing ? repeatOf : null, tool_no: num(toolNo), number_edited: numberEdited }
     setBusy('Saving…')
     try {
-      const o = editing ? await put<any>(`/api/orders/${id}`, body) : await post<any>('/api/orders', body)
+      const o = editing ? await put<any>(`/api/orders/${id}`, body) : several ? (await post<{ orders: any[] }>('/api/orders/set', body)).orders[0] : await post<any>('/api/orders', body)
       qc.invalidateQueries({ queryKey: ['orders'] })
       qc.invalidateQueries({ queryKey: ['order', o.id] })
       nav(`/orders/${o.id}`)
@@ -382,12 +458,18 @@ export default function OrderForm() {
 
   const m = main?.measurement
   const isDie = toolType === 'die'
+  /** What a tool still needs before saving. */
+  const toolMissing = (d: Draft) => [
+    !d.main && !orig?.legacy && 'main PDF',
+    descOf(d).trim().length < 3 && 'description',
+    isDie && !byArea && !d.f.total_in && d.main && 'rule length',
+    !isDie && (!d.f.width_cm || !d.f.height_cm) && d.main && 'size',
+  ].filter(Boolean) as string[]
   const missing = [
-    !f.vendor_id && 'vendor', !f.order_date && 'order date', !main && !orig?.legacy && 'main PDF',
+    !f.vendor_id && 'vendor', !f.order_date && 'order date',
     dropOffsFor(f.plant).length > 1 && !f.drop_off && !(editing && orig && !orig.drop_off) && 'drop-off location',
-    desc.trim().length < 3 && 'description',
-    isDie && !byArea && !f.total_in && main && 'rule length',
-    !isDie && (!f.width_cm || !f.height_cm) && main && 'size',
+    ...drafts.flatMap((d, i) => toolMissing(d).map((x) => (drafts.length > 1 ? `${x} of tool ${i + 1}` : x))),
+    several && count > MAX_TOOLS && `at most ${MAX_TOOLS} tools on one PO (now ${count})`,
     jobTyping.trim() && `job ${jobTyping.trim()}: press Enter to add it, or clear it`,
   ].filter(Boolean) as string[]
 
@@ -438,11 +520,11 @@ export default function OrderForm() {
           {canRepeat(toolType) && (
             <div className="flex gap-1 sm:border-l sm:pl-4">
               <button className={mode === 'new' ? 'btn-primary' : 'btn-ghost'} onClick={() => {
-                if (mode === 'new') return
+                if (mode === 'new' || !dropOthers()) return
                 setMode('new'); setRepeatOf(null); setCopyOf(null); setRepeatNo(0); setDescEdited(false); setMain(null)
                 setF({ ...EMPTY, machine: f.machine, wood_size: f.wood_size, board: f.board }); setJobTyping('')
               }}>New {isDie ? 'die' : 'order'}</button>
-              <button className={mode === 'repeat' ? 'btn-primary' : 'btn-ghost'} onClick={() => { setMode('repeat'); setRepeatOf(null); setCopyOf(null) }}>Repeat</button>
+              <button className={mode === 'repeat' ? 'btn-primary' : 'btn-ghost'} onClick={() => { if (!dropOthers()) return; setMode('repeat'); setRepeatOf(null); setCopyOf(null) }}>Repeat</button>
             </div>
           )}
         </div>
@@ -467,11 +549,14 @@ export default function OrderForm() {
                   <div className="py-1.5 font-semibold">{toolNo} (RPT {repeatNo})
                     {!editing && <button className="ml-2 text-xs text-brand-600 hover:underline" onClick={() => setRepeatOf(null)}>change</button>}
                   </div>
+                ) : several ? (
+                  <div className="py-1.5 font-semibold">{nextNo ? `${nextNo} to ${Number(nextNo) + count - 1}` : 'next numbers'}
+                    <p className="text-xs font-normal text-slate-500">Each tool gets its own number on saving</p></div>
                 ) : (
                   <input className="input font-semibold" value={toolNo} inputMode="numeric"
                     onChange={(e) => { setToolNo(e.target.value.replace(/\D/g, '')); setNumberEdited(true) }} />
                 )}
-                {numberEdited && !editing && <p className="text-xs text-amber-700">Typed by hand; must not be in use</p>}
+                {numberEdited && !editing && !several && <p className="text-xs text-amber-700">Typed by hand; must not be in use</p>}
               </div>
               {sel('plant', lists.plant, 'Plant', plantName)}
               <DropOffSelect plant={f.plant} value={f.drop_off} onChange={(v) => set({ drop_off: v })} />
@@ -494,14 +579,49 @@ export default function OrderForm() {
                 <ProductInput plant={f.plant} client={f.client} value={f.product} onChange={(v) => set({ product: v })}
                   onPick={(p) => { if (p.mis && !f.mis.split(/[\s,&/]+/).includes(p.mis)) set({ mis: f.mis.trim() ? `${f.mis}, ${p.mis}` : p.mis }) }} />
               </div>
-              <div className="flex items-end gap-2">
-                <div className="w-20">{txt('ups', 'Ups', { inputMode: 'numeric' })}</div>
-                <label className="mb-2 flex items-center gap-1 text-sm">
-                  <input type="checkbox" checked={f.ups_mixed} onChange={(e) => set({ ups_mixed: e.target.checked })} /> Mixed
-                </label>
-              </div>
-              {sel('attached', lists.attached, 'Attached file')}
             </div>
+
+            {editing && orig?.po_group && (
+              <p className="rounded bg-blue-50 p-2 text-sm text-blue-900">
+                This tool is on PO {orig.po_group.no} with others. A change to the vendor, plant, drop-off or dates applies to every tool on that PO; anything else changes only this tool.
+              </p>
+            )}
+
+            {canAdd && (
+              <div className="card space-y-2">
+                <h2 className="font-semibold">Tools on this PO{several ? ` (${count})` : ''}</h2>
+                <ul className="space-y-2">
+                  {drafts.map((d, i) => {
+                    const e = ests[d.key]
+                    const need = toolMissing(d)
+                    const on = d.key === active
+                    return (
+                      <li key={d.key} className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border p-2 ${on ? 'border-brand-600 bg-brand-600/5' : 'border-slate-200'}`}>
+                        <div className="min-w-0 flex-1 basis-48">
+                          <span className="font-semibold">Tool {i + 1}</span>
+                          {several && numberOf(d.key) && <span className="ml-2 text-sm">no. {numberOf(d.key)}{d.copies > 1 ? ` to ${Number(numberOf(d.key)) + d.copies - 1}` : ''}</span>}
+                          {on && drafts.length > 1 && <span className="ml-2 text-xs text-brand-600">open below</span>}
+                          <div className="break-words text-xs text-slate-500">{toolSummary(toolType, d.f) || 'No details yet'}{d.main ? ` · ${d.main.name}` : ''}</div>
+                          {drafts.length > 1 && need.length > 0 && <div className="text-xs text-amber-700">Needs {need.join(', ')}</div>}
+                        </div>
+                        <label className="flex items-center gap-1 text-sm">How many
+                          <input className="input w-16" type="number" min={1} max={MAX_TOOLS} value={d.copies} aria-label={`How many of tool ${i + 1}`}
+                            onChange={(ev) => setHowMany(d.key, Number(ev.target.value))} />
+                        </label>
+                        <span className="w-24 text-right text-sm">{e?.available ? inr((e.total ?? 0) * d.copies) : '—'}</span>
+                        <span className="flex gap-1">
+                          {!on && <button className="btn-ghost" disabled={!!busy} onClick={() => openDraft(d, drafts)}>Edit</button>}
+                          <button className="btn-ghost" disabled={!!busy} onClick={() => addTool(d)}>Copy</button>
+                          {drafts.length > 1 && <button className="btn-ghost text-red-700" disabled={!!busy} onClick={() => removeTool(d.key)}>Remove</button>}
+                        </span>
+                      </li>
+                    )
+                  })}
+                </ul>
+                <button className="btn-ghost" disabled={!!busy} onClick={() => addTool()}>+ Add another tool</button>
+                {several && <p className="text-xs text-slate-500">One PO for all {count} tools. Vendor, plant, dates and job above are the same for each; everything below is only for tool {drafts.findIndex((d) => d.key === active) + 1}.</p>}
+              </div>
+            )}
 
             {isDie ? (
               <div className="card grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
@@ -521,6 +641,13 @@ export default function OrderForm() {
                 {sel('pertinax', lists.pertinax, 'Pertinax')}
                 {sel('nick', lists.nick, 'Nick')}
                 {sel('emboss', lists.emboss, 'Emboss')}
+                <div className="flex items-end gap-2">
+                  <div className="w-20">{txt('ups', 'Ups', { inputMode: 'numeric' })}</div>
+                  <label className="mb-2 flex items-center gap-1 text-sm">
+                    <input type="checkbox" checked={f.ups_mixed} onChange={(e) => set({ ups_mixed: e.target.checked })} /> Mixed
+                  </label>
+                </div>
+                {sel('attached', lists.attached, 'Attached file')}
                 {byArea && (
                   <div>
                     <label className="label">Area <UnitPicker units={AREAS} value={areaUnit} onChange={setAreaUnit} /></label>
@@ -543,6 +670,13 @@ export default function OrderForm() {
                   {sel('thickness', lists.block_thickness, 'Thickness')}
                   {sel('metal', lists.metal, 'Metal')}
                 </>}
+                <div className="flex items-end gap-2">
+                  <div className="w-20">{txt('ups', 'Ups', { inputMode: 'numeric' })}</div>
+                  <label className="mb-2 flex items-center gap-1 text-sm">
+                    <input type="checkbox" checked={f.ups_mixed} onChange={(e) => set({ ups_mixed: e.target.checked })} /> Mixed
+                  </label>
+                </div>
+                {sel('attached', lists.attached, 'Attached file')}
                 <p className="col-span-full text-xs text-slate-500">
                   Size before the vendor's border; filled from the PDF, correct it if needed.
                 </p>
@@ -598,7 +732,7 @@ export default function OrderForm() {
             </div>
 
             <div className="card space-y-1">
-              <h2 className="font-semibold">Tentative value</h2>
+              <h2 className="font-semibold">Tentative value{several ? ` · tool ${drafts.findIndex((d) => d.key === active) + 1}, each` : ''}</h2>
               {!est && <p className="text-sm text-slate-500">{byArea ? 'Shown once the area is typed.' : 'Shown once the PDF is measured and a vendor is chosen.'}</p>}
               {est && (est.available ? (
                 <table className="tbl"><tbody>
@@ -611,6 +745,9 @@ export default function OrderForm() {
                   <tr className="font-semibold"><td>Total before GST</td><td className="text-right">{inr(est.total)}</td></tr>
                 </tbody></table>
               ) : <p className="text-sm text-red-600">No tentative value</p>)}
+              {several && drafts.every((d) => ests[d.key]?.available) && (
+                <p className="border-t pt-1 text-right font-semibold">All {count} tools: {inr(drafts.reduce((t, d) => t + (ests[d.key]!.total ?? 0) * d.copies, 0))}</p>
+              )}
               {est?.warnings.map((w) => <p key={w} className="rounded bg-amber-50 p-2 text-xs text-amber-800">{w}</p>)}
             </div>
 
@@ -619,7 +756,7 @@ export default function OrderForm() {
               <p className="text-xs text-slate-500"><Star /> must be filled before saving</p>
               {error && <p className="rounded bg-red-50 p-2 text-sm text-red-700">{error}</p>}
               <button className="btn-primary w-full" disabled={!!busy || missing.length > 0} onClick={save}>
-                {busy || (editing ? 'Save changes' : 'Save order')}
+                {busy || (editing ? 'Save changes' : several ? `Save ${count} tools on one PO` : 'Save order')}
               </button>
             </div>
           </div>
