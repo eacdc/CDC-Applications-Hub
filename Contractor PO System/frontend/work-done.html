@@ -297,9 +297,6 @@
       let currentOperationsData = []; // Store operations data for bill table
       let billData = []; // Store accumulated bill data across job numbers
       let hasUnsavedBillData = false; // Track if there's unsaved bill data
-      // Cache to track pending qty reductions per job and operation
-      // Structure: { jobNumber: { opId: totalReduction } }
-      let pendingQtyCache = {};
       let isSeriesMode = false; // Track if we're in series mode
       let seriesJobs = []; // Array to store multiple jobs from series
       let currentSeriesId = null; // Store series ID when pulling series
@@ -307,7 +304,6 @@
       let adhocOrders = [];
       let currentAdhocOrder = null;
       let currentAdhocOperationsData = [];
-      let adhocPendingQtyCache = {};
       let filteredBillRowIndices = [];
       // Store clientName and jobTitle per job number
       // Structure: { jobNumber: { clientName: '', jobTitle: '' } }
@@ -710,9 +706,7 @@
 
         operations.forEach(op => {
           const row = document.createElement('tr');
-          const cacheKey = `${currentAdhocOrder?._id || ''}_${op.opId}`;
-          const reduced = adhocPendingQtyCache[cacheKey] || 0;
-          const pendingNow = Math.max(0, Number(op.pendingOpsQty || 0) - reduced);
+          const pendingNow = Math.max(0, Number(op.pendingOpsQty || 0));
           row.innerHTML = `
             <td>${op.opsName || '-'}</td>
             <td>${Number(op.totalOpsQty || 0)}</td>
@@ -879,11 +873,13 @@
         if (operations && operations.length > 0) {
           const packagingTotalQty = jobPackagingTotalQtyMap[jobNumber];
           operations.forEach(op => {
-            const cachedReduction = pendingQtyCache[jobNumber]?.[op.opId] || 0;
-            const adjustedPendingQty = Math.max(0, (op.pendingOpsQty || 0) - cachedReduction);
-            const recordedSoFar = (Number(op.recordedOpsQty) || 0) + cachedReduction;
+            // The server's figures already include every save, so they are
+            // shown as they are. Taking this session's saves off again here
+            // showed 0 pending on a job that still had work left.
+            const pendingQty = Math.max(0, Number(op.pendingOpsQty) || 0);
+            const recordedSoFar = Number(op.recordedOpsQty) || 0;
             const inputMax = computeMaxAdd({
-              pending: adjustedPendingQty,
+              pending: pendingQty,
               totalOpsQty: op.recordedOpsQty !== undefined ? op.totalOpsQty : null,
               recordedOpsQty: op.recordedOpsQty !== undefined ? recordedSoFar : null,
               packagingTotalQty
@@ -894,9 +890,9 @@
               ? `data-recorded-ops-qty="${recordedSoFar}"` : '';
             const row = document.createElement("tr");
             row.innerHTML = `
-              <td>${opsLabel(op)}${allowanceNote(op, inputMax, adjustedPendingQty)}</td>
+              <td>${opsLabel(op)}${allowanceNote(op, inputMax, pendingQty)}</td>
               <td>${op.totalOpsQty || 0}</td>
-              <td class="pending-cell">${adjustedPendingQty}</td>
+              <td class="pending-cell">${pendingQty}</td>
               <td>
                 <input
                   type="number"
@@ -1593,11 +1589,13 @@
                   currentOperationsData = result.operations;
                   const packagingTotalQty = jobPackagingTotalQtyMap[jobNumber];
                   result.operations.forEach(op => {
-                    const cachedReduction = pendingQtyCache[jobNumber]?.[op.opId] || 0;
-                    const adjustedPendingQty = Math.max(0, (op.pendingOpsQty || 0) - cachedReduction);
-                    const recordedSoFar = (Number(op.recordedOpsQty) || 0) + cachedReduction;
+                    // The server's figures already include every save, so they are
+                    // shown as they are. Taking this session's saves off again here
+                    // showed 0 pending on a job that still had work left.
+                    const pendingQty = Math.max(0, Number(op.pendingOpsQty) || 0);
+                    const recordedSoFar = Number(op.recordedOpsQty) || 0;
                     const inputMax = computeMaxAdd({
-                      pending: adjustedPendingQty,
+                      pending: pendingQty,
                       totalOpsQty: op.recordedOpsQty !== undefined ? op.totalOpsQty : null,
                       recordedOpsQty: op.recordedOpsQty !== undefined ? recordedSoFar : null,
                       packagingTotalQty
@@ -1608,9 +1606,9 @@
                       ? `data-recorded-ops-qty="${recordedSoFar}"` : '';
                     const row = document.createElement("tr");
                     row.innerHTML = `
-                      <td>${opsLabel(op)}${allowanceNote(op, inputMax, adjustedPendingQty)}</td>
+                      <td>${opsLabel(op)}${allowanceNote(op, inputMax, pendingQty)}</td>
                       <td>${op.totalOpsQty || 0}</td>
-                      <td class="pending-cell">${adjustedPendingQty}</td>
+                      <td class="pending-cell">${pendingQty}</td>
                       <td>
                         <input
                           type="number"
@@ -1741,13 +1739,11 @@
           try {
             await workAPI.saveJobOpsMaster(currentContractor, currentJobNumber, operations);
 
-            // Update local pending cells and cache
+            // Update local pending cells
             qtyInputs.forEach(input => {
               const opId = input.dataset.opId;
               const qtyAdded = parseFloat(input.value || "0") || 0;
               if (opId && qtyAdded > 0) {
-                if (!pendingQtyCache[currentJobNumber]) pendingQtyCache[currentJobNumber] = {};
-                pendingQtyCache[currentJobNumber][opId] = (pendingQtyCache[currentJobNumber][opId] || 0) + qtyAdded;
                 const row = input.closest("tr");
                 const pendingCell = row?.querySelector(".pending-cell");
                 if (pendingCell) {
@@ -1852,15 +1848,14 @@
           try {
             await workAPI.saveAdhoc(currentAdhocOrder._id, currentContractor, operations);
 
-            // Update local adhoc pending cache + cells
-            qtyInputs.forEach(input => {
-              const opId = input.dataset.opId;
-              const qty = parseFloat(input.value || '0') || 0;
-              if (opId && qty > 0) {
-                const cacheKey = `${currentAdhocOrder._id}_${opId}`;
-                adhocPendingQtyCache[cacheKey] = (adhocPendingQtyCache[cacheKey] || 0) + qty;
+            // Take what was saved off the loaded order. This is the only copy
+            // of ad-hoc pending on the page: reopening the order replaces it
+            // with the server's figure, and deleting a row adds back to it.
+            operations.forEach(saved => {
+              const opData = currentAdhocOperationsData.find(o => String(o.opId) === String(saved.opId));
+              if (opData) {
+                opData.pendingOpsQty = Math.max(0, Number(opData.pendingOpsQty || 0) - saved.qtyToAdd);
               }
-              input.value = '';
             });
             renderAdhocPendingTable(currentAdhocOperationsData);
 
@@ -1939,13 +1934,11 @@
               try {
                 await workAPI.saveJobOpsMaster(currentContractor, jobNumber, operations);
 
-                // Update local pending cells and cache
+                // Update local pending cells
                 qtyInputs.forEach(input => {
                   const opId = input.dataset.opId;
                   const qtyAdded = parseFloat(input.value || "0") || 0;
                   if (opId && qtyAdded > 0) {
-                    if (!pendingQtyCache[jobNumber]) pendingQtyCache[jobNumber] = {};
-                    pendingQtyCache[jobNumber][opId] = (pendingQtyCache[jobNumber][opId] || 0) + qtyAdded;
                     const row = input.closest("tr");
                     const pendingCell = row?.querySelector(".pending-cell");
                     if (pendingCell) {
@@ -2137,23 +2130,13 @@
                   }
                 }
               });
-              // Update cache
-              if (pendingQtyCache[jobNumber]?.[opId]) {
-                pendingQtyCache[jobNumber][opId] = Math.max(0, (pendingQtyCache[jobNumber][opId] || 0) - delta);
-                if (pendingQtyCache[jobNumber][opId] === 0) delete pendingQtyCache[jobNumber][opId];
-              }
             } catch (uiErr) {
               console.warn('Could not update pending qty display:', uiErr);
             }
           }
 
           if (item.isAdhoc) {
-            const cacheKey = `${item.adhocOrderId || ''}_${opId}`;
-            adhocPendingQtyCache[cacheKey] = Math.max(0, (adhocPendingQtyCache[cacheKey] || 0) - delta);
-            if (adhocPendingQtyCache[cacheKey] === 0) delete adhocPendingQtyCache[cacheKey];
-
-            // Adjust currentAdhocOperationsData directly so renderAdhocPendingTable
-            // recalculates correctly regardless of whether there was a cache entry.
+            // Adjust the loaded order, which is what renderAdhocPendingTable shows.
             if (currentAdhocOperationsData && item.adhocOrderId &&
                 currentAdhocOrder && String(currentAdhocOrder._id) === String(item.adhocOrderId)) {
               const opData = currentAdhocOperationsData.find(o => String(o.opId) === String(opId));
@@ -2264,8 +2247,6 @@
         currentOperationsData = [];
         billData = [];
         hasUnsavedBillData = false;
-        pendingQtyCache = {};
-        adhocPendingQtyCache = {};
         jobDetailsMap = {};
         currentAdhocOrder = null;
         currentAdhocOperationsData = [];
@@ -2394,8 +2375,6 @@
           currentOperationsData = [];
           billData = [];
           hasUnsavedBillData = false;
-          pendingQtyCache = {};
-          adhocPendingQtyCache = {};
           jobDetailsMap = {};
           currentAdhocOrder = null;
           currentAdhocOperationsData = [];
