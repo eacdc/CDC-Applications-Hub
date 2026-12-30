@@ -50,6 +50,22 @@
         white-space: nowrap;
       }
 
+      .save-all-result p {
+        margin: 0 0 6px;
+        font-size: 14px;
+        line-height: 1.5;
+        color: #4ade80;
+      }
+
+      .save-all-result .save-all-failed {
+        padding: 10px 14px;
+        border: 1px solid #ef4444;
+        border-left-width: 4px;
+        border-radius: 6px;
+        background-color: rgba(239, 68, 68, 0.14);
+        color: inherit;
+      }
+
       .carried-over-banner {
         margin: 0 0 12px;
         padding: 10px 14px;
@@ -161,10 +177,12 @@
                 SAVE
               </button>
             </div>
-
-            <p class="inline-warning" id="workDoneWarning"></p>
           </div>
         </section>
+
+        <!-- Outside the panels: series mode hides the one above, and a message
+             inside it (a limited quantity, a failed save) was never seen. -->
+        <p class="inline-warning" id="workDoneWarning"></p>
 
         <!-- Bill Table Section -->
         <section class="panel panel--collapsible panel-collapsed" id="billTablePanel">
@@ -1540,6 +1558,13 @@
                   </button>
                 `;
                 multipleJobsContainer.appendChild(addAllButtonRow);
+
+                // Outcome of SAVE ALL JOBS, job by job. Lives in this container
+                // so the next search clears it along with the jobs.
+                const saveAllResult = document.createElement('div');
+                saveAllResult.id = 'saveAllResult';
+                saveAllResult.className = 'save-all-result';
+                multipleJobsContainer.appendChild(saveAllResult);
               }
             } else {
               // Single job mode
@@ -1880,6 +1905,39 @@
         });
       }
 
+      // Why a job was not saved, in words the operator can act on.
+      function saveFailureReason(err) {
+        const rejected = err?.payload?.rejected;
+        if (Array.isArray(rejected) && rejected.length > 0) {
+          return rejected.map(r =>
+            `${r.opsName}: ${r.qtyToAdd} entered, but only ${r.maxAllowed} can be added ` +
+            `(${r.alreadyRecorded} of ${r.totalOpsQty}` +
+            `${r.packagingAllowance ? ` + ${r.packagingAllowance} packaging allowance` : ''} already recorded)`
+          ).join('; ') + '. Nothing was saved for this job.';
+        }
+        if (err?.status >= 400 && err.status < 500) {
+          return `${err.message}. Nothing was saved for this job.`;
+        }
+        // No clear answer from the server: the save may still have gone through.
+        return 'The server did not confirm this save. Search the job again to see ' +
+          'whether it was saved before entering it a second time.';
+      }
+
+      // Lists what SAVE ALL JOBS saved and, for each job it could not, why.
+      function showSaveAllResult(saved, failed) {
+        const box = document.getElementById('saveAllResult');
+        if (!box) return;
+        box.innerHTML = '';
+        const addLine = (text, className) => {
+          const p = document.createElement('p');
+          p.textContent = text;
+          if (className) p.className = className;
+          box.appendChild(p);
+        };
+        failed.forEach(f => addLine(`NOT SAVED: ${f.jobNumber}. ${f.reason}`, 'save-all-failed'));
+        if (saved.length > 0) addLine(`Saved: ${saved.join(', ')}`);
+      }
+
       // Handler for "SAVE ALL JOBS" button in series mode
       document.addEventListener('click', async (e) => {
         if (e.target.id === 'addAllJobsBtn') {
@@ -1896,8 +1954,11 @@
           currentContractor = selectedContractorId;
 
           let hasAnyQuantities = false;
-          let totalSaved = 0;
+          const savedJobs = [];
+          const failedJobs = [];
           const saveAllBtn = e.target;
+          showSaveAllResult([], []);
+          workDoneWarning.textContent = "";
           saveAllBtn.disabled = true;
           saveAllBtn.textContent = 'Saving…';
 
@@ -1929,10 +1990,24 @@
                 }
               });
 
-              if (operations.length === 0) continue;
+              const enteredCount = Object.keys(qtyToAddMap).length;
+              if (enteredCount === 0) continue;
+
+              // An operation with no name cannot be saved. It used to be left
+              // out and its quantity cleared as if it had gone through.
+              if (operations.length < enteredCount) {
+                failedJobs.push({
+                  jobNumber,
+                  reason: `${enteredCount - operations.length} operation(s) have no name in the ` +
+                    'operations list. Nothing was saved for this job.'
+                });
+                jobRow.classList.remove('panel-collapsed');
+                continue;
+              }
 
               try {
                 await workAPI.saveJobOpsMaster(currentContractor, jobNumber, operations);
+                savedJobs.push(jobNumber);
 
                 // Update local pending cells
                 qtyInputs.forEach(input => {
@@ -1955,9 +2030,14 @@
 
                 // Reload unsaved items for this job into Bill Details
                 await loadUnsavedForJob(currentContractor, jobNumber);
-                totalSaved += operations.length;
               } catch (err) {
                 console.error(`Error saving job ${jobNumber}:`, err);
+                // The quantities stay in the boxes and the job is opened, so
+                // they can be corrected and saved again.
+                if (!savedJobs.includes(jobNumber)) {
+                  failedJobs.push({ jobNumber, reason: saveFailureReason(err) });
+                  jobRow.classList.remove('panel-collapsed');
+                }
               }
             }
 
@@ -1969,8 +2049,7 @@
             if (billTablePanel) billTablePanel.classList.remove("panel-collapsed");
             resetAllCheckboxes();
             updatePullInSeriesCheckboxState();
-            workDoneWarning.textContent = `Saved ${totalSaved} operation(s) from all jobs.`;
-            setTimeout(() => { workDoneWarning.textContent = ""; }, 3000);
+            showSaveAllResult(savedJobs, failedJobs);
           } finally {
             saveAllBtn.disabled = false;
             saveAllBtn.textContent = 'SAVE ALL JOBS';
