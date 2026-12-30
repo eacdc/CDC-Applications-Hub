@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { get, inr, post, put, TOOL_LABEL, TYPE_GROUPS, plantName, dropOffsFor, dropOffAfter, canRepeat, isPackaging, ddmmyyyy, type SettingsDoc, type Vendor, href } from '../api'
+import { get, inr, post, put, TOOL_LABEL, toolWord, TYPE_GROUPS, plantName, dropOffsFor, dropOffAfter, canRepeat, isPackaging, ddmmyyyy, type SettingsDoc, type Vendor, href } from '../api'
 import OtherOrderForm from './OtherOrderForm'
 import { toolNumber } from './Register'
 import { ClientInput, ErpSearchInput, ProductInput, findJob, jobList, jobNumber, withJob, type ErpHit } from '../erp'
@@ -783,7 +783,7 @@ export function RepeatPicker({ toolType, onPick }: { toolType: string; onPick: (
   return (
     <div className="card space-y-2">
       <label className="label">{foil ? 'Which foil job work PO is ordered again? Type its PO number, job number or a word of the job name. It gets a new PO number.'
-        : `Which ${TOOL_LABEL[toolType].toLowerCase()} is being repeated? Type its number, ${isPackaging(toolType) ? 'MIS number, ' : ''}job number or a word of the name`}</label>
+        : `Which ${toolWord(toolType)} is being repeated? Type its number, ${isPackaging(toolType) ? 'MIS number, ' : ''}job number or a word of the name`}</label>
       <input className="input max-w-lg" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="1234" />
       {hits.length > 0 && (
         <table className="tbl"><tbody>
@@ -796,7 +796,7 @@ export function RepeatPicker({ toolType, onPick }: { toolType: string; onPick: (
           ))}
         </tbody></table>
       )}
-      {q.trim() && hits.length === 0 && <p className="text-xs text-slate-500">No {TOOL_LABEL[toolType].toLowerCase()} found</p>}
+      {q.trim() && hits.length === 0 && <p className="text-xs text-slate-500">No {toolWord(toolType)} found</p>}
       <p className="text-xs text-slate-500">The order page has a Repeat button too{toolType === 'die' ? ', and so does the dimension search on the Register page' : ''}.</p>
     </div>
   )

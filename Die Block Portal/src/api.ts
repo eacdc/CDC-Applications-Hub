@@ -111,17 +111,23 @@ export function dropOffAfter(plant: string | null | undefined, current: string) 
 export const TOOL_LABEL: Record<string, string> = {
   die: 'Cutting die', emboss_block: 'Emboss block', foil_block: 'Foil block',
   com_die: 'Commercial die', com_emboss: 'Commercial emboss block', com_foil: 'Commercial foil block',
-  film: 'Positive film', neg_film: 'Negative film', foil_work: 'Foil job work',
+  film: 'Positive film', neg_film: 'Negative film', ep: 'EP', foil_work: 'Foil job work',
 }
+/** A type's name inside a sentence: 'cutting die', but 'EP' stays in capitals. */
+export const toolWord = (t: string) => (t === 'ep' ? 'EP' : (TOOL_LABEL[t] ?? t).toLowerCase())
 /** The packaging types are measured from the PDF; the others are not. */
 export const PACKAGING_TYPES = ['die', 'emboss_block', 'foil_block']
-export const SQ_INCH_TYPES = ['com_die', 'com_emboss', 'com_foil', 'film', 'neg_film']
+export const SQ_INCH_TYPES = ['com_die', 'com_emboss', 'com_foil', 'film', 'neg_film', 'ep']
+/** Types with no rate card: foil job work has its rate on the PO, EP has no fixed rate. */
+export const needsRateCard = (t: string) => t !== 'foil_work' && t !== 'ep'
+/** A vendor whose bills are blocked until an admin posts a rate card. */
+export const lacksRateCard = (v: Vendor) => !v.rate_cards.length && (!v.tool_types.length || v.tool_types.some(needsRateCard))
 export const isPackaging = (t: string) => PACKAGING_TYPES.includes(t)
 /** Types ordered again as a repeat, keeping the number. Foil job work is "repeated" as a new PO filled in from an old one. */
-export const REPEAT_TYPES = ['die', 'emboss_block', 'foil_block', 'com_die', 'com_emboss', 'com_foil', 'film', 'neg_film']
+export const REPEAT_TYPES = ['die', 'emboss_block', 'foil_block', 'com_die', 'com_emboss', 'com_foil', 'film', 'neg_film', 'ep']
 export const canRepeat = (t: string) => REPEAT_TYPES.includes(t) || t === 'foil_work'
 export const TYPE_GROUPS: [string, string[]][] = [
-  ['Packaging', PACKAGING_TYPES], ['Commercial', ['com_die', 'com_emboss', 'com_foil']], ['Other', ['film', 'neg_film', 'foil_work']],
+  ['Packaging', PACKAGING_TYPES], ['Commercial', ['com_die', 'com_emboss', 'com_foil']], ['Other', ['film', 'neg_film', 'ep', 'foil_work']],
 ]
 export const PACKAGING_LABEL = Object.fromEntries(PACKAGING_TYPES.map((t) => [t, TOOL_LABEL[t]]))
 

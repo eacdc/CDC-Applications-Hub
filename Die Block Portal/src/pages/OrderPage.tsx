@@ -65,7 +65,7 @@ function Actions({ o }: { o: Order }) {
     <div className="flex w-full flex-wrap items-center gap-2 md:ml-auto md:w-auto md:justify-end">
       {!locked && can('prepress') && <Link className="btn-ghost" to={`/orders/${o.id}/edit`}>Edit</Link>}
       {REPEAT_TYPES.includes(o.tool_type) && o.tool_no != null && can('prepress') && (
-        <Link className="btn-ghost" to={`/orders/new?tool_type=${o.tool_type}&repeat_of=${o.id}`}>Repeat this {o.tool_type.endsWith('die') ? 'die' : o.tool_type.endsWith('film') ? 'film' : 'block'}</Link>
+        <Link className="btn-ghost" to={`/orders/new?tool_type=${o.tool_type}&repeat_of=${o.id}`}>Repeat this {o.tool_type.endsWith('die') ? 'die' : o.tool_type.endsWith('film') ? 'film' : o.tool_type === 'ep' ? 'EP' : 'block'}</Link>
       )}
       {o.tool_type === 'foil_work' && can('prepress') && (
         <Link className="btn-ghost" to={`/orders/new?tool_type=foil_work&copy_of=${o.id}`}>Order again</Link>
