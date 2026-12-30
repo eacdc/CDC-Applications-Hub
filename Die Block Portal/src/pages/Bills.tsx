@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ddmmyyyy, get, inr, post, type Vendor } from '../api'
+import { ddmmyyyy, get, inr, lacksRateCard, post, type Vendor } from '../api'
 import { useAuth } from '../auth'
 
 type Row = {
@@ -92,7 +92,7 @@ export default function Bills() {
             <select className="input" value={vendorId} onChange={(e) => setVendorId(e.target.value)}>
               <option value="">—</option>
               {(vendors.data ?? []).filter((v) => v.active).map((v) => (
-                <option key={v.id} value={v.id}>{v.name}{v.rate_cards.length ? '' : ' (no rate card)'}</option>
+                <option key={v.id} value={v.id}>{v.name}{lacksRateCard(v) ? ' (no rate card)' : ''}</option>
               ))}
             </select>
           </div>

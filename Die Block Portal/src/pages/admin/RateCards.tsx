@@ -9,7 +9,7 @@ const FORMULA_LABEL: Record<string, string> = {
   per_sq_inch: 'Per square inch',
 }
 
-/** The formula each tool type is priced by, and a blank card for it. Foil job work has no rate card (its rate is on the PO). */
+/** The formula each tool type is priced by, and a blank card for it. Foil job work (its rate is on the PO) and EP (no fixed rate) have none. */
 const FORMULA_OF: Record<string, string> = {
   die: 'die_rule_length', emboss_block: 'plate_extent', foil_block: 'block_piece_area',
   com_die: 'per_sq_inch', com_emboss: 'per_sq_inch', com_foil: 'per_sq_inch', film: 'per_sq_inch', neg_film: 'per_sq_inch',

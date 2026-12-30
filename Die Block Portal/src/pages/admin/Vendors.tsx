@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { get, post, put, TOOL_LABEL, type Vendor } from '../../api'
+import { get, post, put, TOOL_LABEL, lacksRateCard, type Vendor } from '../../api'
 
 type Draft = Omit<Vendor, 'id' | 'rate_cards'> & { id?: string }
 const blank: Draft = { name: '', aliases: [], address: '', gstin: '', state: '', email: '', tool_types: [], active: true }
@@ -48,7 +48,7 @@ export default function Vendors() {
                 <td>{v.state}</td>
                 <td>{v.tool_types.map((t) => TOOL_LABEL[t]).join(', ')}</td>
                 <td>{v.rate_cards.length ? v.rate_cards.map((t) => TOOL_LABEL[t]).join(', ')
-                  : <span className="text-amber-700">None: bills blocked</span>}</td>
+                  : lacksRateCard(v) ? <span className="text-amber-700">None: bills blocked</span> : <span className="text-slate-500">Not needed</span>}</td>
                 <td><button className="text-brand-600 hover:underline" onClick={() => setDraft({ ...v })}>Edit</button></td>
               </tr>
             ))}

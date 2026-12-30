@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { get, inr, post, put, TOOL_LABEL, plantName, dropOffsFor, dropOffAfter, type SettingsDoc, type Vendor } from '../api'
+import { get, inr, post, put, TOOL_LABEL, needsRateCard, plantName, dropOffsFor, dropOffAfter, type SettingsDoc, type Vendor } from '../api'
 import { JobsBox, keepsFmsJob } from '../fmsJobs'
 import { ClientInput, ProductInput, findJob, jobList, withJob, type ErpHit } from '../erp'
 import type { FmsTool } from './OrderForm'
@@ -49,8 +49,8 @@ function fromOrder(o: any): Form {
 }
 
 /**
- * The order form for commercial dies and blocks, positive and negative films
- * (priced per square inch, no PDF to measure) and foil job work (a PO at an
+ * The order form for commercial dies and blocks, positive and negative films, EP
+ * (priced per square inch, EP at no fixed rate; no PDF to measure) and foil job work (a PO at an
  * agreed rate per impression, numbered per financial year).
  * repeatOf: a commercial die, block or film ordered again; it keeps its number.
  * copyFrom: an old foil job work PO (its id) to fill a new PO in from.
@@ -139,13 +139,13 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
   // tentative value: square inches x the vendor's rate card; foil job work: quantity x ups x rate
   const foilAmount = isFoil && num(f.quantity) && num(f.rate) ? Math.round(num(f.quantity)! * (num(f.ups) || 1) * num(f.rate)! * 100) / 100 : null
   useEffect(() => {
-    if (isFoil || !f.vendor_id || num(f.sq_inch) == null) return setEst(null)
+    if (!needsRateCard(toolType) || !f.vendor_id || num(f.sq_inch) == null) return setEst(null)
     const t = setTimeout(() => {
       post<Estimate>('/api/measure/estimate', { vendor_id: f.vendor_id, tool_type: toolType, on: f.order_date, figures: { sq_inch: num(f.sq_inch) } })
         .then(setEst).catch(() => setEst(null))
     }, 250)
     return () => clearTimeout(t)
-  }, [isFoil, f.vendor_id, f.sq_inch, f.order_date, toolType])
+  }, [f.vendor_id, f.sq_inch, f.order_date, toolType])
 
   async function uploadExtra(file: File) {
     setBusy('Uploading…')
@@ -270,7 +270,7 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
             <label className="label">Vendor<Star /></label>
             <select className="input" value={f.vendor_id} onChange={(e) => set({ vendor_id: e.target.value })}>
               <option value="">—</option>
-              {choices.map((v) => <option key={v.id} value={v.id}>{v.name}{isFoil || v.rate_cards.includes(toolType) ? '' : ' (no rate card)'}</option>)}
+              {choices.map((v) => <option key={v.id} value={v.id}>{v.name}{!needsRateCard(toolType) || v.rate_cards.includes(toolType) ? '' : ' (no rate card)'}</option>)}
             </select>
             {!choices.length && <p className="text-xs text-amber-700">No vendor supplies {TOOL_LABEL[toolType]}: tick it on the vendor (Vendors page).</p>}
           </div>
@@ -322,7 +322,7 @@ export default function OtherOrderForm({ toolType, id, orig, repeatOf = null, co
           ))}
         </div>
 
-        {!isFoil && (
+        {needsRateCard(toolType) && (
           <div className="card space-y-1">
             <h2 className="font-semibold">Tentative value</h2>
             {!est && <p className="text-sm text-slate-500">Shown once the area and a vendor with a rate card are given.</p>}
