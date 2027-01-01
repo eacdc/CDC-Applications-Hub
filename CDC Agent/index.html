@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#1f3a5f">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://cdcapi.onrender.com http://localhost:3001 http://127.0.0.1:3001; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>CDC AI Agent</title>
+  <link rel="icon" href="cdc-logo.png">
+  <link rel="stylesheet" href="styles.css?v=1">
+</head>
+<body>
+  <header class="topbar" id="topbar" hidden></header>
+  <main id="app" class="app"><div class="loading">Loading…</div></main>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <dialog id="dialog" class="dialog"></dialog>
+
+  <script src="config.js?v=1"></script>
+  <script src="markdown.js?v=1"></script>
+  <script src="app.js?v=1"></script>
+</body>
+</html>
