@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: cdc-plate-issue
+    runtime: static
+    rootDir: Plate Issue Tool
+    staticPublishPath: .
+    buildFilter:
+      paths:
+        - Plate Issue Tool/**
