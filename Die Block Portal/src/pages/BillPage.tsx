@@ -25,6 +25,8 @@ type Bill = {
   orders: Record<string, OrderBrief>; candidate_ids: string[]; uploaded_by: string; uploaded_by_name?: string
   confirmed_by_name?: string; approved_by_name?: string; rejected_reason?: string; vendor_name_on_bill?: string
   read_state: string; queue_position: number | null
+  edit_week?: boolean; edit_until?: string | null; revision?: number // a passed bill can be edited for 7 days
+  edits?: { revision: number; at: string; by_name: string | null; changes: string[] }[]
   same_bills?: { id: string | null; invoice_no: string; invoice_date: string | null; status: string | null }[] // this bill, uploaded or registered before
   billed_orders?: Record<string, { order_code: string; invoice_no: string | null; billed_date: string | null }[]> // by saved line: the orders it names that are billed already
 }
@@ -34,6 +36,11 @@ type Form = {
   round_off: string; total: string
 }
 
+/** '08/01/2027 16:30', in Indian time. */
+const stamp = (iso: string) => {
+  const ist = new Date(new Date(iso).getTime() + 5.5 * 3600_000).toISOString()
+  return `${ddmmyyyy(ist.slice(0, 10))} ${ist.slice(11, 16)}`
+}
 const s = (v: unknown) => (v == null ? '' : String(v))
 const n = (v: string) => (v.trim() === '' ? null : Number(v.replace(/,/g, '')))
 
@@ -77,6 +84,7 @@ export default function BillPage() {
   const [error, setError] = useState('')
   const [page, setPage] = useState(0)
   const [showPassed, setShowPassed] = useState(false)
+  const [editing, setEditing] = useState(false) // a passed bill, opened for editing
   const [splitting, setSplitting] = useState<number | null>(null) // the line being split over several orders
 
   useEffect(() => { if (b) setF(toForm(b)) }, [b])
@@ -85,7 +93,10 @@ export default function BillPage() {
 
   const open = b.status === 'draft' || b.status === 'held'
   const waiting = WAITING.includes(b.read_state)
-  const editable = open && can('coordinator') && !waiting
+  const passed = b.status === 'passed' || b.status === 'passed_with_remarks'
+  const editingPassed = passed && editing && !!b.edit_week
+  const editable = (open || editingPassed) && can('coordinator') && !waiting
+  const stopEditing = () => { setEditing(false); setRejecting(false); setSplitting(null); setError(''); setF(toForm(b)) }
   const isUploader = user?.id === b.uploaded_by
   const failed = b.checks.filter((c) => !c.passed)
   const scans = b.scan_pages.length ? b.scan_pages : [b.scan_file]
@@ -139,7 +150,7 @@ export default function BillPage() {
           {b.approved_by_name ? ` · passed by ${b.approved_by_name}` : ''}
         </span>
       </div>
-      {(b.status === 'passed' || b.status === 'passed_with_remarks') && (
+      {passed && (
         <div className="card flex flex-wrap items-center gap-2 border-green-300 bg-green-50">
           <span className="text-sm font-semibold text-green-900">Approval packet for accounts</span>
           <span className="text-xs text-green-900">approval sheet, the bill as uploaded, and the PO of every order on it</span>
@@ -147,6 +158,28 @@ export default function BillPage() {
           <a className="btn-ghost" href={href(`/api/invoices/${id}/packet?inline=true`)} target="_blank" rel="noreferrer">View</a>
           {can('coordinator') && <button className="btn-ghost" disabled={!!busy} onClick={() => act('Rebuilding…', () => post(`/api/invoices/${id}/packet`))}>{busy === 'Rebuilding…' ? busy : 'Make it again'}</button>}
         </div>
+      )}
+      {passed && can('coordinator') && b.edit_until && (
+        <div className={`card flex flex-wrap items-center gap-2 text-sm ${editingPassed ? 'border-amber-300 bg-amber-50 text-amber-900' : ''}`}>
+          {!b.edit_week ? <span className="text-slate-500">The 7 days for editing this bill ended on {stamp(b.edit_until)}.</span>
+            : editingPassed ? <span>You are editing a passed bill. When you save, all the checks run again and a new approval packet is made. If a check fails, the bill goes back to held.</span>
+              : <>
+                <span>This bill can be edited until {stamp(b.edit_until)}.</span>
+                <button className="btn-ghost ml-auto" onClick={() => setEditing(true)}>Edit the bill</button>
+              </>}
+        </div>
+      )}
+      {!!b.edits?.length && (
+        <details className="card text-sm" open={b.status === 'held'}>
+          <summary className="cursor-pointer font-semibold">Edited after it passed ({b.edits.length})</summary>
+          {passed && <p className="mt-1 text-amber-800">If accounts already has the older packet, send them the new one.</p>}
+          {[...b.edits].reverse().map((e) => (
+            <div key={e.revision} className="mt-2">
+              <p className="text-xs text-slate-500">Revision {e.revision}, {stamp(e.at)}, by {e.by_name}</p>
+              <ul className="ml-4 list-disc">{e.changes.map((c, i) => <li key={i}>{c}</li>)}</ul>
+            </div>
+          ))}
+        </details>
       )}
       {b.status === 'rejected' && <p className="rounded bg-slate-100 p-2 text-sm">Rejected: {b.rejected_reason}</p>}
       {waiting && (
@@ -343,10 +376,12 @@ export default function BillPage() {
               {error && <p className="rounded bg-red-50 p-2 text-sm text-red-700">{error}</p>}
               <div className="flex flex-wrap gap-2">
                 <button className="btn-primary" disabled={!!busy || !f.invoice_no || !f.invoice_date}
-                  onClick={() => act('Checking…', () => post(`/api/invoices/${id}/confirm`, toBody(f)))}>
-                  {busy === 'Checking…' ? busy : b.status === 'held' ? 'Save and run the checks again' : 'Confirm and run the checks'}
+                  onClick={() => act('Checking…', () => post(`/api/invoices/${id}/confirm`, { ...toBody(f), revision: b.revision ?? 0 }).then(() => setEditing(false)))}>
+                  {busy === 'Checking…' ? busy : editingPassed ? 'Save the changes and run the checks again' : b.status === 'held' ? 'Save and run the checks again' : 'Confirm and run the checks'}
                 </button>
-                <button className="btn-ghost" disabled={!!busy} onClick={() => act('Saving…', () => put(`/api/invoices/${id}`, toBody(f)))}>Save draft</button>
+                {editingPassed
+                  ? <button className="btn-ghost" disabled={!!busy} onClick={stopEditing}>Cancel editing</button>
+                  : <button className="btn-ghost" disabled={!!busy} onClick={() => act('Saving…', () => put(`/api/invoices/${id}`, toBody(f)))}>Save draft</button>}
                 {b.status === 'draft' && (
                   <button className="btn-ghost" disabled={!!busy} onClick={() => act('Queuing…', () => post(`/api/invoices/${id}/extract`))}>
                     {busy === 'Queuing…' ? busy : 'Read the scan again'}
@@ -359,10 +394,10 @@ export default function BillPage() {
                   <div className="flex-1"><label className="label">Reason for returning it to the vendor</label>
                     <input className="input" value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} /></div>
                   <button className="btn-primary" disabled={rejectReason.trim().length < 3}
-                    onClick={() => act('Rejecting…', () => post(`/api/invoices/${id}/reject`, { reason: rejectReason }))}>Confirm reject</button>
+                    onClick={() => act('Rejecting…', () => post(`/api/invoices/${id}/reject`, { reason: rejectReason }).then(() => setEditing(false)))}>Confirm reject</button>
                 </div>
               )}
-              <p className="text-xs text-slate-500">Check every figure against the scan before confirming. Nothing goes to accounts until the bill passes.</p>
+              <p className="text-xs text-slate-500">Check every figure against the scan before confirming. {editingPassed ? 'If you reject it, its orders become unbilled again.' : 'Nothing goes to accounts until the bill passes.'}</p>
             </div>
           )}
         </div>
