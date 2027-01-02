@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CDC Plate Issue</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+  <script src="config.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <h1>Plate Issue</h1>
+      <div class="who" id="who" hidden>
+        <span id="whoName"></span>
+        <button type="button" class="link" id="logout">Sign out</button>
+      </div>
+    </header>
+
+    <p class="banner" id="dryBanner" hidden>Test mode: nothing is saved.</p>
+
+    <form class="card" id="loginView" hidden>
+      <h2>Sign in</h2>
+      <label class="field">Indus username
+        <input id="username" autocomplete="username" autocapitalize="none" spellcheck="false" required />
+      </label>
+      <label class="field">Plant
+        <select id="database"><option value="KOL">Kolkata</option><option value="AHM">Ahmedabad</option></select>
+      </label>
+      <p class="msg error" id="loginError" role="alert" hidden></p>
+      <button class="primary" id="loginButton">Sign in</button>
+    </form>
+
+    <div id="mainView" hidden>
+      <nav class="tabs">
+        <button type="button" class="tab is-active" data-tab="issue">Issue plates</button>
+        <button type="button" class="tab" data-tab="history">History</button>
+      </nav>
+
+      <section id="issueTab">
+        <div class="stores" id="stores" role="group" aria-label="Issue from"></div>
+
+        <div class="card">
+          <form class="scan" id="scanForm">
+            <input id="code" placeholder="Scan QR or type job no." aria-label="Job card number" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" />
+            <button class="primary" id="findButton">Find</button>
+            <button type="button" id="cameraButton">Scan QR</button>
+          </form>
+          <div id="camera" hidden>
+            <div id="reader"></div>
+            <button type="button" id="cameraClose">Close camera</button>
+          </div>
+        </div>
+
+        <p class="msg" id="message" role="status" hidden></p>
+        <div id="parts"></div>
+        <div id="job"></div>
+      </section>
+
+      <section id="historyTab" hidden>
+        <form class="card filters" id="historyForm">
+          <label class="field">From <input type="date" id="from" required /></label>
+          <label class="field">To <input type="date" id="to" required /></label>
+          <label class="field grow">Search <input id="search" placeholder="Job, client, plate, person" autocomplete="off" /></label>
+          <label class="check"><input type="checkbox" id="onlyExtra" /> Extra plates only</label>
+          <button class="primary">Show</button>
+          <button type="button" id="excel">Excel</button>
+        </form>
+        <p class="msg" id="historyMessage" role="status" hidden></p>
+        <div id="summary" class="summary"></div>
+        <div class="table-wrap" id="historyTable"></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
